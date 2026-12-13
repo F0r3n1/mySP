@@ -137,7 +137,7 @@ export default function App() {
         {/* Left Liquid Glass Navigation Rail */}
         <aside
           aria-label="Основная навигация"
-          className="glass-panel w-[232px] shrink-0 flex flex-col justify-between p-3.5"
+          className="glass-panel w-[250px] shrink-0 flex flex-col justify-between p-3.5"
         >
           <div className="space-y-4">
             {/* Brand Card */}

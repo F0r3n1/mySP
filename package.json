@@ -13,7 +13,8 @@
     "start:desktop": "npm run build && electron .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "node tests/e2e/run-e2e.mjs"
+    "test:e2e": "node tests/e2e/run-e2e.mjs",
+    "test:electron": "node tests/e2e/electron-smoke.mjs"
   },
   "dependencies": {
     "gsap": "^3.12.7",

@@ -72,7 +72,7 @@ export const GlassButton: React.FC<GlassButtonProps> = ({
   return (
     <button
       style={variantStyle}
-      className={`inline-flex items-center justify-center font-medium transition-all duration-200 hover:opacity-90 active:scale-[0.98] disabled:opacity-45 disabled:pointer-events-none cursor-pointer ${sizeClasses} ${className}`.trim()}
+      className={`inline-flex items-center justify-center font-medium transition-[transform,opacity] duration-150 hover:opacity-90 active:scale-[0.98] disabled:opacity-45 disabled:pointer-events-none cursor-pointer ${sizeClasses} ${className}`.trim()}
       {...rest}
     >
       {children}

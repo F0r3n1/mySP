@@ -1,0 +1,185 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { WorkspaceProvider } from '../../context/WorkspaceContext';
+import { BoardView } from './BoardView';
+import { detectImportKind, importFilesToBoard } from './fileImporter';
+
+vi.mock('pdfjs-dist', () => ({
+  GlobalWorkerOptions: { workerSrc: '' },
+  getDocument: vi.fn(() => ({
+    promise: Promise.resolve({
+      numPages: 3,
+      getPage: vi.fn(async () => ({
+        getViewport: ({ scale }: { scale: number }) => ({
+          width: 595 * scale,
+          height: 842 * scale,
+        }),
+        render: () => ({ promise: Promise.resolve() }),
+        cleanup: vi.fn(),
+      })),
+      destroy: vi.fn(async () => {}),
+    }),
+  })),
+}));
+
+function createMockCanvasContext(): CanvasRenderingContext2D {
+  const noop = vi.fn();
+  return {
+    fillStyle: '#fff',
+    strokeStyle: '#000',
+    lineWidth: 1,
+    lineCap: 'round',
+    lineJoin: 'round',
+    globalAlpha: 1,
+    font: '12px sans-serif',
+    textAlign: 'left',
+    textBaseline: 'top',
+    shadowColor: 'transparent',
+    shadowBlur: 0,
+    shadowOffsetY: 0,
+    save: noop,
+    restore: noop,
+    setTransform: noop,
+    clearRect: noop,
+    fillRect: noop,
+    strokeRect: noop,
+    beginPath: noop,
+    closePath: noop,
+    moveTo: noop,
+    lineTo: noop,
+    quadraticCurveTo: noop,
+    arc: noop,
+    ellipse: noop,
+    rect: noop,
+    clip: noop,
+    fill: noop,
+    stroke: noop,
+    setLineDash: noop,
+    fillText: noop,
+    drawImage: noop,
+    measureText: (text: string) => ({ width: text.length * 7 } as TextMetrics),
+  } as unknown as CanvasRenderingContext2D;
+}
+
+describe('BoardView & fileImporter', () => {
+  it('detects supported import file types cleanly', () => {
+    expect(detectImportKind('lecture.pdf', 'application/pdf')).toBe('pdf');
+    expect(detectImportKind('diagram.PNG', 'image/png')).toBe('image');
+    expect(detectImportKind('notes.md', '')).toBe('doc');
+    expect(detectImportKind('notes.txt', 'text/plain')).toBe('doc');
+    expect(detectImportKind('archive.zip', 'application/zip')).toBeNull();
+  });
+
+  it('unpacks multi-page PDF into neatly laid out pdf-page elements', async () => {
+    const mockCtx = createMockCanvasContext();
+
+    const origGetContext = HTMLCanvasElement.prototype.getContext;
+    const spyCtx = vi
+      .spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockImplementation(function (this: HTMLCanvasElement, contextId: string, ...args: unknown[]) {
+        if (contextId === '2d') return mockCtx;
+        return origGetContext.apply(this, [contextId, ...args] as never);
+      } as typeof origGetContext);
+    const spyUrl = vi
+      .spyOn(HTMLCanvasElement.prototype, 'toDataURL')
+      .mockReturnValue('data:image/png;base64,AAAA');
+
+    try {
+      const pdfBytes = new Uint8Array([37, 80, 68, 70]);
+      const result = await importFilesToBoard(
+        [{ name: 'geometry-slides.pdf', mimeType: 'application/pdf', bytes: pdfBytes }],
+        { origin: { x: 100, y: 100 }, startZIndex: 1, pdfLayout: 'grid' }
+      );
+
+      expect(result.errors).toEqual([]);
+      expect(result.elements).toHaveLength(3);
+      expect(result.elements.every((el) => el.type === 'pdf-page')).toBe(true);
+      expect(result.elements[0]).toMatchObject({ pageNumber: 1, totalPages: 3, x: 100, y: 100 });
+      // Second page in 2-col grid is shifted horizontally
+      expect((result.elements[1] as { x: number }).x).toBeGreaterThan(100);
+      // Third page wraps to second row
+      expect((result.elements[2] as { y: number }).y).toBeGreaterThan(100);
+    } finally {
+      spyCtx.mockRestore();
+      spyUrl.mockRestore();
+    }
+  });
+
+  it('renders BoardView controls, switches background, and supports sticky creation + undo/redo', async () => {
+    const mockCtx = createMockCanvasContext();
+    const spyCtx = vi
+      .spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockReturnValue(mockCtx);
+
+    try {
+      render(
+        <WorkspaceProvider>
+          <div style={{ width: 1200, height: 800 }}>
+            <BoardView />
+          </div>
+        </WorkspaceProvider>
+      );
+
+      expect(screen.getByTestId('board-view')).toBeInTheDocument();
+      expect(screen.getByTestId('board-canvas')).toBeInTheDocument();
+      expect(screen.getByTestId('board-tool-select')).toBeInTheDocument();
+      expect(screen.getByTestId('board-tool-pen')).toBeInTheDocument();
+      expect(screen.getByTestId('board-tool-line')).toBeInTheDocument();
+      expect(screen.getByTestId('board-tool-rect')).toBeInTheDocument();
+      expect(screen.getByTestId('board-tool-shape3d')).toBeInTheDocument();
+      expect(screen.getByTestId('board-tool-sticky')).toBeInTheDocument();
+      expect(screen.getByTestId('board-tool-eraser')).toBeInTheDocument();
+      expect(screen.getByTestId('board-import-btn')).toBeInTheDocument();
+      expect(screen.getByTestId('board-export-png')).toBeInTheDocument();
+
+      const bgSelect = screen.getByTestId('board-bg-select') as HTMLSelectElement;
+      fireEvent.change(bgSelect, { target: { value: 'isometric' } });
+      expect(bgSelect.value).toBe('isometric');
+
+      // Create a sticky note and test Undo/Redo
+      const switcher = screen.getByTestId('board-switcher') as HTMLSelectElement;
+      const initialOptionText = switcher.selectedOptions[0].textContent ?? '';
+
+      fireEvent.click(screen.getByTestId('board-tool-sticky'));
+      fireEvent.pointerDown(screen.getByTestId('board-canvas'), {
+        button: 0,
+        clientX: 300,
+        clientY: 250,
+      });
+      fireEvent.pointerUp(screen.getByTestId('board-canvas'));
+
+      await waitFor(() => {
+        expect(switcher.selectedOptions[0].textContent).not.toBe(initialOptionText);
+      });
+      const afterAddText = switcher.selectedOptions[0].textContent ?? '';
+
+      const undoBtn = screen.getByTestId('board-undo-btn');
+      const redoBtn = screen.getByTestId('board-redo-btn');
+      expect(undoBtn).not.toBeDisabled();
+
+      fireEvent.click(undoBtn);
+      await waitFor(() => {
+        expect(switcher.selectedOptions[0].textContent).toBe(initialOptionText);
+      });
+
+      expect(redoBtn).not.toBeDisabled();
+      fireEvent.click(redoBtn);
+      await waitFor(() => {
+        expect(switcher.selectedOptions[0].textContent).toBe(afterAddText);
+      });
+
+      // Import markdown file via file input
+      const mdFile = new File(['# Формулы\n\nE = mc^2'], 'physics.md', {
+        type: 'text/markdown',
+      });
+      const fileInput = screen.getByTestId('board-file-input') as HTMLInputElement;
+      fireEvent.change(fileInput, { target: { files: [mdFile] } });
+
+      await waitFor(() => {
+        expect(switcher.selectedOptions[0].textContent).not.toBe(afterAddText);
+      });
+    } finally {
+      spyCtx.mockRestore();
+    }
+  });
+});

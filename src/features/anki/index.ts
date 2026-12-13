@@ -1,2 +1,2 @@
-import React from 'react';
-export const AnkiView: React.FC = () => React.createElement('div', null, 'Загрузка карточек…');
+export { AnkiView } from './AnkiView';
+export { computeNextReview, formatIntervalLabel, getDeckMasteryPercent, isCardDue } from './sm2';

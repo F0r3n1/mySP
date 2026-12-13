@@ -1,2 +1,4 @@
-import React from 'react';
-export const BoardView: React.FC = () => React.createElement('div', null, 'Загрузка доски…');
+export { BoardView } from './BoardView';
+export * from './geometry3d';
+export * from './boardMath';
+export * from './fileImporter';
