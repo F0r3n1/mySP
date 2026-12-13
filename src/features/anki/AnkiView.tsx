@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import gsap from 'gsap';
 import {
   ArrowLeft,
   BookOpen,
@@ -97,6 +98,8 @@ function downloadTextFile(filename: string, content: string, mimeType: string): 
 
 export const AnkiView: React.FC = () => {
   const { state, addDeck, deleteDeck, addCard, updateCard, deleteCard } = useWorkspace();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const studyStageRef = useRef<HTMLDivElement>(null);
 
   const [selectedDeckId, setSelectedDeckId] = useState<string>(
     () => state.decks[0]?.id ?? ''
@@ -445,8 +448,62 @@ export const AnkiView: React.FC = () => {
     ? subjectById.get(selectedDeck.subjectId)
     : undefined;
 
+  const prefersReducedMotion =
+    typeof window !== 'undefined' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // Staggered GSAP entrance for decks/cards respecting prefers-reduced-motion
+  useEffect(() => {
+    const container = rootRef.current;
+    if (!container) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const items = container.querySelectorAll('.anki-stagger-item');
+    if (items.length === 0) return;
+
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        items,
+        { opacity: 0.25, y: 12 },
+        {
+          opacity: 1,
+          y: 0,
+          duration: 0.4,
+          stagger: 0.05,
+          ease: 'power3.out',
+          clearProps: 'transform,opacity',
+        }
+      );
+    }, container);
+
+    return () => ctx.revert();
+  }, [selectedDeckId, state.decks.length]);
+
+  // Subtle spring entrance when advancing to a study card
+  useEffect(() => {
+    const stage = studyStageRef.current;
+    if (!stage || !isStudying || !currentStudyCard) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        stage,
+        { opacity: 0.35, y: 12, scale: 0.98 },
+        {
+          opacity: 1,
+          y: 0,
+          scale: 1,
+          duration: 0.38,
+          ease: 'back.out(1.2)',
+          clearProps: 'transform,opacity',
+        }
+      );
+    }, stage);
+
+    return () => ctx.revert();
+  }, [isStudying, currentStudyCard?.id]);
+
   return (
-    <div data-testid="anki-view" className="space-y-4 pb-6">
+    <div ref={rootRef} data-testid="anki-view" className="space-y-4 pb-6">
       {/* Top Overview Strip */}
       <GlassCard className="p-5 flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">
@@ -479,7 +536,47 @@ export const AnkiView: React.FC = () => {
         </div>
       </GlassCard>
 
-      {/* Main Split Workspace: Deck Rail + Active Deck */}
+      {/* Empty Starter Screen OR Split Deck Workspace */}
+      {state.decks.length === 0 ? (
+        <GlassCard
+          elevated
+          data-testid="anki-empty-state"
+          className="anki-stagger-item p-10 sm:p-14 text-center space-y-5 max-w-2xl mx-auto"
+        >
+          <div
+            className="w-16 h-16 rounded-[22px] mx-auto flex items-center justify-center"
+            style={{
+              backgroundColor: 'var(--accent-soft)',
+              color: 'var(--accent-primary)',
+              border: '1px solid var(--accent-ring)',
+            }}
+          >
+            <BookOpen className="w-7 h-7" />
+          </div>
+          <div className="space-y-2 max-w-md mx-auto">
+            <h2 className="text-lg font-semibold tracking-tight" style={{ color: 'var(--ink-primary)' }}>
+              Создайте первую колоду карточек
+            </h2>
+            <p className="text-sm leading-relaxed" style={{ color: 'var(--ink-secondary)' }}>
+              Алгоритм SM-2 автоматически подберёт оптимальный интервал повторения для каждой темы — от 10 минут до нескольких месяцев.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+            <GlassButton
+              type="button"
+              variant="primary"
+              size="lg"
+              onClick={() => setNewDeckOpen(true)}
+            >
+              <Plus className="w-4 h-4" />
+              Создать первую колоду
+            </GlassButton>
+          </div>
+          <p className="text-xs" style={{ color: 'var(--ink-muted)' }}>
+            После создания колоды вы сможете добавлять карточки вручную или импортировать их из CSV и JSON.
+          </p>
+        </GlassCard>
+      ) : (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         {/* Deck Selector Rail */}
         <aside className="lg:col-span-4 space-y-2.5">
@@ -492,19 +589,8 @@ export const AnkiView: React.FC = () => {
             </span>
           </div>
 
-          {state.decks.length === 0 ? (
-            <GlassCard subtle className="p-6 text-center space-y-3">
-              <p className="text-sm" style={{ color: 'var(--ink-secondary)' }}>
-                Пока нет ни одной колоды
-              </p>
-              <GlassButton type="button" variant="primary" size="sm" onClick={() => setNewDeckOpen(true)}>
-                <Plus className="w-3.5 h-3.5" />
-                Создать первую колоду
-              </GlassButton>
-            </GlassCard>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2.5">
-              {state.decks.map((deck) => {
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2.5">
+            {state.decks.map((deck) => {
                 const stats = deckStats.get(deck.id) ?? { total: 0, due: 0, mastery: 0 };
                 const subject = deck.subjectId ? subjectById.get(deck.subjectId) : undefined;
                 const isSelected = deck.id === selectedDeckId;
@@ -516,7 +602,7 @@ export const AnkiView: React.FC = () => {
                     elevated={isSelected}
                     data-testid={`anki-deck-${deck.id}`}
                     onClick={() => handleSelectDeck(deck.id)}
-                    className="p-4 transition-all"
+                    className="anki-stagger-item p-4 transition-all"
                     style={
                       isSelected
                         ? {
@@ -606,8 +692,7 @@ export const AnkiView: React.FC = () => {
                   </GlassCard>
                 );
               })}
-            </div>
-          )}
+          </div>
         </aside>
 
         {/* Active Deck Workspace */}
@@ -703,7 +788,7 @@ export const AnkiView: React.FC = () => {
                   </GlassCard>
 
                   {currentStudyCard ? (
-                    <div className="space-y-4">
+                    <div ref={studyStageRef} className="space-y-4">
                       {/* 3D Flip Card */}
                       <div className="perspective-1200 w-full max-w-2xl mx-auto">
                         <div
@@ -719,7 +804,12 @@ export const AnkiView: React.FC = () => {
                               setIsFlipped((prev) => !prev);
                             }
                           }}
-                          className={`preserve-3d relative w-full min-h-[330px] sm:min-h-[360px] transition-transform duration-300 cursor-pointer ${
+                          style={{
+                            transitionProperty: 'transform',
+                            transitionDuration: prefersReducedMotion ? '0ms' : '620ms',
+                            transitionTimingFunction: 'cubic-bezier(0.34, 1.45, 0.64, 1)',
+                          }}
+                          className={`preserve-3d relative w-full min-h-[330px] sm:min-h-[360px] cursor-pointer ${
                             isFlipped ? 'rotate-y-180' : ''
                           }`}
                         >
@@ -996,7 +1086,7 @@ export const AnkiView: React.FC = () => {
                       {filteredDeckCards.map((card) => {
                         const due = isCardDue(card);
                         return (
-                          <GlassCard key={card.id} className="p-4 space-y-2.5">
+                          <GlassCard key={card.id} className="anki-stagger-item p-4 space-y-2.5">
                             <div className="flex items-start justify-between gap-3">
                               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 flex-1 min-w-0">
                                 <div className="space-y-1">
@@ -1109,6 +1199,7 @@ export const AnkiView: React.FC = () => {
           )}
         </section>
       </div>
+      )}
 
       {/* Modal: Create Deck */}
       <GlassModal

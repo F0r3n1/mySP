@@ -27,6 +27,7 @@ import {
   getModeDurationSeconds,
   isStudyFocusMode,
 } from './focusUtils';
+import './focus.css';
 
 const MODE_ORDER: FocusMode[] = ['pomodoro', 'deep', 'short_break', 'long_break'];
 
@@ -318,7 +319,7 @@ export const FocusView: React.FC = () => {
       {/* Main Bento Grid */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
         {/* Primary Timer Card */}
-        <GlassCard elevated className="xl:col-span-7 p-5 sm:p-6 flex flex-col items-center">
+        <GlassCard elevated className="focus-card-enter xl:col-span-7 p-5 sm:p-6 flex flex-col items-center">
           {/* Mode Switcher */}
           <div
             className="w-full grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1.5 rounded-[18px]"
@@ -362,12 +363,31 @@ export const FocusView: React.FC = () => {
           </p>
 
           {/* Crisp Anti-Aliased SVG Circular Progress Ring */}
-          <div className="relative my-5 flex items-center justify-center">
+          <div
+            data-testid="focus-ring-container"
+            data-running={isRunning ? 'true' : 'false'}
+            className={`relative my-5 flex items-center justify-center ${
+              isRunning ? 'focus-ring-breathing' : ''
+            }`}
+          >
+            {/* Soft breathing glow behind active timer ring */}
+            <div
+              aria-hidden="true"
+              className={`pointer-events-none absolute inset-3 rounded-full transition-opacity duration-500 ${
+                isRunning ? 'focus-aura-pulse' : 'opacity-0'
+              }`}
+              style={{
+                background: `radial-gradient(circle, ${
+                  activeSubject?.color ? `${activeSubject.color}2E` : 'var(--accent-soft)'
+                } 0%, transparent 70%)`,
+              }}
+            />
+
             <svg
               width={RING_SIZE}
               height={RING_SIZE}
               viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}
-              className="overflow-visible select-none"
+              className="relative overflow-visible select-none"
               aria-hidden="true"
             >
               {/* Subtle inner precision hairline */}
@@ -557,7 +577,7 @@ export const FocusView: React.FC = () => {
         {/* Right Bento Column: Soundscape + Today Stats + 7-Day Chart + Recent Log */}
         <div className="xl:col-span-5 space-y-4">
           {/* Ambient Sound Synthesizer Card */}
-          <GlassCard className="p-4 sm:p-5">
+          <GlassCard className="focus-card-enter p-4 sm:p-5" style={{ animationDelay: '45ms' }}>
             <div className="flex items-center justify-between gap-2 mb-3">
               <div className="flex items-center gap-2">
                 <Volume2 className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
@@ -654,7 +674,10 @@ export const FocusView: React.FC = () => {
           </GlassCard>
 
           {/* Bento Stats Row */}
-          <div className="grid grid-cols-2 gap-3">
+          <div
+            className="focus-card-enter grid grid-cols-2 gap-3"
+            style={{ animationDelay: '90ms' }}
+          >
             <GlassCard className="p-4">
               <div className="text-[11px] font-medium" style={{ color: 'var(--ink-secondary)' }}>
                 Сегодня в фокусе
@@ -689,13 +712,13 @@ export const FocusView: React.FC = () => {
           </div>
 
           {/* 7-Day Focus Bar Chart */}
-          <GlassCard className="p-4 sm:p-5">
+          <GlassCard className="focus-card-enter p-4 sm:p-5" style={{ animationDelay: '135ms' }}>
             <div className="flex items-center justify-between mb-3">
               <h2 className="text-sm font-semibold" style={{ color: 'var(--ink-primary)' }}>
                 Активность за 7 дней
               </h2>
               <span className="text-[11px]" style={{ color: 'var(--ink-muted)' }}>
-                минуты фокуса
+                {summary.totalMinutes > 0 ? 'минуты фокуса' : 'чистый старт'}
               </span>
             </div>
 
@@ -746,7 +769,7 @@ export const FocusView: React.FC = () => {
           </GlassCard>
 
           {/* Recent Session Log */}
-          <GlassCard className="p-4 sm:p-5">
+          <GlassCard className="focus-card-enter p-4 sm:p-5" style={{ animationDelay: '180ms' }}>
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
                 <Clock className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
@@ -761,13 +784,28 @@ export const FocusView: React.FC = () => {
 
             {recentSessions.length === 0 ? (
               <div
-                className="text-xs py-6 text-center rounded-[14px]"
+                data-testid="focus-empty-log"
+                className="py-6 px-4 text-center rounded-[16px] flex flex-col items-center"
                 style={{
                   backgroundColor: 'var(--glass-surface-subtle)',
-                  color: 'var(--ink-muted)',
+                  border: '1px dashed var(--glass-border-strong)',
                 }}
               >
-                Пока нет завершённых сессий — запустите первый таймер!
+                <div
+                  className="w-9 h-9 rounded-[12px] flex items-center justify-center mb-2.5"
+                  style={{
+                    backgroundColor: 'var(--accent-soft)',
+                    color: 'var(--accent-primary)',
+                  }}
+                >
+                  <Sparkles className="w-4 h-4" />
+                </div>
+                <div className="text-xs font-medium" style={{ color: 'var(--ink-primary)' }}>
+                  Журнал сессий пока пуст
+                </div>
+                <p className="text-[11px] mt-1 max-w-[240px]" style={{ color: 'var(--ink-muted)' }}>
+                  Нажмите «Старт», чтобы зафиксировать первую учебную сессию и открыть статистику.
+                </p>
               </div>
             ) : (
               <div className="space-y-2 max-h-60 overflow-y-auto pr-1">

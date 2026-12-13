@@ -2,7 +2,47 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { WorkspaceProvider } from '../../context/WorkspaceContext';
+import type { StudyWorkspaceState } from '../../types/domain';
 import { TrackerView } from './TrackerView';
+
+const STORAGE_KEY = 'atelier-study-workspace-v1';
+
+function seedEmptyWorkspace() {
+  const nowIso = new Date().toISOString();
+  const emptyState: StudyWorkspaceState = {
+    version: 1,
+    settings: {
+      theme: 'light',
+      pomodoroMinutes: 25,
+      shortBreakMinutes: 5,
+      longBreakMinutes: 15,
+      soundEnabled: true,
+      ambientTrack: 'none',
+      ambientVolume: 0.35,
+    },
+    subjects: [],
+    tasks: [],
+    events: [],
+    focusSessions: [],
+    decks: [],
+    cards: [],
+    notes: [],
+    boards: [
+      {
+        id: 'board-main',
+        title: 'Основная доска',
+        background: 'dots',
+        snapToGrid: false,
+        viewport: { x: 0, y: 0, zoom: 1 },
+        elements: [],
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+    ],
+    activeBoardId: 'board-main',
+  };
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(emptyState));
+}
 
 function renderTracker() {
   return render(
@@ -15,26 +55,27 @@ function renderTracker() {
 describe('TrackerView', () => {
   beforeEach(() => {
     localStorage.clear();
+    seedEmptyWorkspace();
   });
 
-  it('renders TrackerView with seed subjects and tasks', async () => {
+  it('renders clean empty states when workspace starts empty', async () => {
     renderTracker();
 
     expect(screen.getByTestId('tracker-view')).toBeInTheDocument();
     expect(screen.getByTestId('tracker-add-task')).toBeInTheDocument();
     expect(screen.getByTestId('tracker-add-subject')).toBeInTheDocument();
 
-    await waitFor(() => {
-      expect(screen.getByTestId('subject-card-subj-math')).toBeInTheDocument();
-      expect(screen.getByTestId('task-card-task-1')).toBeInTheDocument();
-    });
+    expect(await screen.findByTestId('tracker-subjects-empty')).toBeInTheDocument();
+    expect(screen.getByTestId('tracker-tasks-empty')).toBeInTheDocument();
   });
 
-  it('creates a new subject and makes it available across the tracker', async () => {
+  it('creates a new subject from empty state and makes it available across the tracker', async () => {
     const user = userEvent.setup();
     renderTracker();
 
-    await user.click(screen.getByTestId('tracker-add-subject'));
+    await screen.findByTestId('tracker-subjects-empty');
+    await user.click(screen.getByTestId('tracker-empty-add-subject'));
+
     const modal = screen.getByTestId('subject-modal');
     expect(modal).toBeInTheDocument();
 
@@ -59,15 +100,27 @@ describe('TrackerView', () => {
     ).toBeInTheDocument();
   });
 
-  it('creates a new task with subtasks and toggles task and subtask status', async () => {
+  it('creates a subject and a task with subtasks, then toggles task and subtask status', async () => {
     const user = userEvent.setup();
     renderTracker();
 
+    await screen.findByTestId('tracker-subjects-empty');
+
+    // Create subject first
+    await user.click(screen.getByTestId('tracker-add-subject'));
+    await user.type(screen.getByTestId('subject-name-input'), 'Математика');
+    await user.type(screen.getByTestId('subject-code-input'), 'МАТ');
+    await user.click(screen.getByTestId('subject-save-btn'));
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('subject-modal')).not.toBeInTheDocument();
+    });
+
+    // Create task with subtask
     await user.click(screen.getByTestId('tracker-add-task'));
     expect(screen.getByTestId('task-modal')).toBeInTheDocument();
 
     await user.type(screen.getByTestId('task-title-input'), 'Решить вариант ЕГЭ №7');
-    await user.selectOptions(screen.getByTestId('task-subject-select'), 'subj-math');
     await user.selectOptions(screen.getByTestId('task-priority-select'), 'high');
 
     await user.type(screen.getByTestId('modal-subtask-input'), 'Решить часть 1');
@@ -111,31 +164,47 @@ describe('TrackerView', () => {
     });
   });
 
-  it('switches between List and Kanban views and moves tasks across columns', async () => {
+  it('switches between List and Kanban views, creates tasks, moves across columns, and filters by search', async () => {
     const user = userEvent.setup();
     renderTracker();
 
+    await screen.findByTestId('tracker-subjects-empty');
+
+    // Create subject
+    await user.click(screen.getByTestId('tracker-add-subject'));
+    await user.type(screen.getByTestId('subject-name-input'), 'Физика');
+    await user.type(screen.getByTestId('subject-code-input'), 'ФИЗ');
+    await user.click(screen.getByTestId('subject-save-btn'));
+
+    // Create two tasks
+    await user.click(screen.getByTestId('tracker-add-task'));
+    await user.type(screen.getByTestId('task-title-input'), 'Законы сохранения импульса');
+    await user.click(screen.getByTestId('task-save-btn'));
+
+    await user.click(screen.getByTestId('tracker-add-task'));
+    await user.type(screen.getByTestId('task-title-input'), 'Конспект по оптике');
+    await user.click(screen.getByTestId('task-save-btn'));
+
     expect(screen.getByTestId('tracker-list-view')).toBeInTheDocument();
 
+    // Switch to Kanban
     await user.click(screen.getByTestId('tracker-mode-kanban'));
     expect(screen.getByTestId('tracker-kanban-view')).toBeInTheDocument();
 
     const todoCol = screen.getByTestId('tracker-kanban-col-todo');
     const inProgressCol = screen.getByTestId('tracker-kanban-col-in_progress');
-    const doneCol = screen.getByTestId('tracker-kanban-col-done');
 
-    expect(within(todoCol).getByTestId('kanban-card-task-3')).toBeInTheDocument();
-    expect(within(inProgressCol).getByTestId('kanban-card-task-1')).toBeInTheDocument();
-    expect(within(doneCol).getByTestId('kanban-card-task-5')).toBeInTheDocument();
+    const firstCard = within(todoCol)
+      .getByText('Законы сохранения импульса')
+      .closest('[data-testid^="kanban-card-"]') as HTMLElement;
+    expect(firstCard).not.toBeNull();
+    const firstCardTestId = firstCard.getAttribute('data-testid')!;
 
-    // Move task-3 from todo -> in_progress using the column move button
-    const moveRightBtn = within(within(todoCol).getByTestId('kanban-card-task-3')).getByLabelText(
-      'Переместить в В работе'
-    );
-    await user.click(moveRightBtn);
+    // Move card from todo -> in_progress
+    await user.click(within(firstCard).getByLabelText('Переместить в В работе'));
 
     await waitFor(() => {
-      expect(within(inProgressCol).getByTestId('kanban-card-task-3')).toBeInTheDocument();
+      expect(within(inProgressCol).getByTestId(firstCardTestId)).toBeInTheDocument();
     });
 
     // Switch back to list view and verify search filter
@@ -143,7 +212,7 @@ describe('TrackerView', () => {
     expect(screen.getByTestId('tracker-list-view')).toBeInTheDocument();
 
     await user.type(screen.getByTestId('tracker-search'), 'импульса');
-    expect(screen.getByTestId('task-card-task-3')).toBeInTheDocument();
-    expect(screen.queryByTestId('task-card-task-1')).not.toBeInTheDocument();
+    expect(screen.getByText('Законы сохранения импульса')).toBeInTheDocument();
+    expect(screen.queryByText('Конспект по оптике')).not.toBeInTheDocument();
   });
 });

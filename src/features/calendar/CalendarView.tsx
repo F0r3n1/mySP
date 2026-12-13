@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import gsap from 'gsap';
 import {
   Calendar as CalendarIcon,
   CheckCircle2,
@@ -10,6 +11,7 @@ import {
   Flag,
   MapPin,
   Plus,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
 import { GlassButton, GlassCard, GlassModal, SubjectPill } from '../../components/GlassUI';
@@ -118,6 +120,23 @@ export const CalendarView: React.FC = () => {
   const [formError, setFormError] = useState<string | null>(null);
 
   const [inspectingTaskId, setInspectingTaskId] = useState<string | null>(null);
+  const viewContainerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = viewContainerRef.current;
+    if (!el) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    gsap.fromTo(
+      el,
+      { opacity: 0.65, y: 8 },
+      { opacity: 1, y: 0, duration: 0.26, ease: 'power2.out', clearProps: 'transform,opacity' }
+    );
+  }, [mode]);
+
+  const totalScheduledCount = useMemo(
+    () => state.events.length + state.tasks.filter((t) => Boolean(t.dueDate)).length,
+    [state.events.length, state.tasks]
+  );
 
   const today = useMemo(() => {
     const now = new Date();
@@ -580,6 +599,80 @@ export const CalendarView: React.FC = () => {
         </div>
       </GlassCard>
 
+      {/* Friendly Empty States */}
+      {totalScheduledCount === 0 && (
+        <GlassCard
+          data-testid="calendar-empty-state"
+          className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+        >
+          <div className="flex items-start gap-3.5">
+            <div
+              className="w-10 h-10 rounded-[14px] flex items-center justify-center shrink-0"
+              style={{
+                backgroundColor: 'var(--accent-soft)',
+                color: 'var(--accent-primary)',
+                border: '1px solid var(--glass-border)',
+              }}
+            >
+              <Sparkles className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold" style={{ color: 'var(--ink-primary)' }}>
+                Календарь пока пуст
+              </h2>
+              <p className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--ink-secondary)' }}>
+                Нажмите на любой день сетки или кнопку рядом, чтобы запланировать занятие, экзамен или личное дело. Дедлайны задач из трекера появятся здесь автоматически.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <GlassButton
+              type="button"
+              variant="subtle"
+              size="sm"
+              data-testid="calendar-empty-goto-tracker"
+              onClick={() => setActiveTab('tracker')}
+            >
+              К задачам
+            </GlassButton>
+            <GlassButton
+              type="button"
+              variant="primary"
+              size="sm"
+              data-testid="calendar-empty-add-event"
+              onClick={() => openCreateModal(todayKey)}
+            >
+              <Plus className="w-4 h-4" />
+              Создать событие
+            </GlassButton>
+          </div>
+        </GlassCard>
+      )}
+
+      {totalScheduledCount > 0 && mergedByDate.size === 0 && (
+        <GlassCard
+          data-testid="calendar-filtered-empty"
+          className="p-4 flex flex-wrap items-center justify-between gap-3"
+        >
+          <span className="text-xs" style={{ color: 'var(--ink-secondary)' }}>
+            По выбранным фильтрам событий и дедлайнов не найдено.
+          </span>
+          <GlassButton
+            type="button"
+            variant="subtle"
+            size="sm"
+            onClick={() => {
+              setSubjectFilter('all');
+              setKindFilter('all');
+              setShowTaskDeadlines(true);
+            }}
+          >
+            Сбросить фильтры
+          </GlassButton>
+        </GlassCard>
+      )}
+
+      <div ref={viewContainerRef}>
       {/* MONTH VIEW */}
       {mode === 'month' && (
         <GlassCard className="p-3 sm:p-4 overflow-hidden">
@@ -1103,6 +1196,7 @@ export const CalendarView: React.FC = () => {
           </GlassCard>
         </div>
       )}
+      </div>
 
       {/* Create / Edit Event Modal */}
       <GlassModal
@@ -1212,6 +1306,11 @@ export const CalendarView: React.FC = () => {
                   </option>
                 ))}
               </select>
+              {state.subjects.length === 0 && (
+                <p className="text-[11px] mt-1" style={{ color: 'var(--ink-muted)' }}>
+                  Предметы можно добавить в разделе «Задачи и предметы».
+                </p>
+              )}
             </div>
             <div>
               <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--ink-secondary)' }}>

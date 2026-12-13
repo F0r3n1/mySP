@@ -2,7 +2,7 @@ import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceProvider, useWorkspace } from '../../context/WorkspaceContext';
-import type { FocusSession } from '../../types/domain';
+import type { FocusSession, StudyWorkspaceState } from '../../types/domain';
 import { AmbientAudioEngine } from './ambientAudio';
 import { FocusView } from './FocusView';
 import {
@@ -10,6 +10,44 @@ import {
   formatTimerSeconds,
   getFocusSummary,
 } from './focusUtils';
+
+const STORAGE_KEY = 'atelier-study-workspace-v1';
+
+function createEmptyWorkspace(): StudyWorkspaceState {
+  const nowIso = new Date().toISOString();
+  return {
+    version: 1,
+    settings: {
+      theme: 'light',
+      pomodoroMinutes: 25,
+      shortBreakMinutes: 5,
+      longBreakMinutes: 15,
+      soundEnabled: true,
+      ambientTrack: 'none',
+      ambientVolume: 0.35,
+    },
+    subjects: [],
+    tasks: [],
+    events: [],
+    focusSessions: [],
+    decks: [],
+    cards: [],
+    notes: [],
+    boards: [
+      {
+        id: 'board-1',
+        title: 'Основная доска',
+        background: 'grid',
+        snapToGrid: false,
+        viewport: { x: 80, y: 60, zoom: 1 },
+        elements: [],
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+    ],
+    activeBoardId: 'board-1',
+  };
+}
 
 const FocusSessionProbe: React.FC = () => {
   const { state } = useWorkspace();
@@ -90,6 +128,7 @@ describe('focusUtils & AmbientAudioEngine', () => {
 describe('FocusView', () => {
   beforeEach(() => {
     localStorage.clear();
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(createEmptyWorkspace()));
     vi.useFakeTimers();
   });
 
@@ -98,10 +137,19 @@ describe('FocusView', () => {
     delete window.electronAPI;
   });
 
-  it('switches modes and formats countdown vs deep stopwatch', async () => {
+  it('renders clean empty state when no subjects or focus sessions exist', async () => {
     await renderWithWorkspace(<FocusView />);
 
     expect(screen.getByTestId('focus-view')).toBeInTheDocument();
+    expect(screen.getByTestId('focus-today-minutes')).toHaveTextContent('0 мин');
+    expect(screen.getByTestId('focus-total-sessions')).toHaveTextContent('0');
+    expect(screen.getByTestId('focus-empty-log')).toBeInTheDocument();
+    expect(screen.getByText('Журнал сессий пока пуст')).toBeInTheDocument();
+  });
+
+  it('switches modes and formats countdown vs deep stopwatch', async () => {
+    await renderWithWorkspace(<FocusView />);
+
     expect(screen.getByTestId('focus-timer-display')).toHaveTextContent('25:00');
 
     fireEvent.click(screen.getByTestId('focus-mode-deep'));
@@ -111,17 +159,24 @@ describe('FocusView', () => {
     expect(screen.getByTestId('focus-timer-display')).toHaveTextContent('25:00');
   });
 
-  it('starts, pauses, counts down, and resets the timer', async () => {
+  it('starts, activates ring breathing, pauses, counts down, and resets the timer', async () => {
     await renderWithWorkspace(<FocusView />);
 
+    const ring = screen.getByTestId('focus-ring-container');
+    expect(ring).toHaveAttribute('data-running', 'false');
+
     fireEvent.click(screen.getByTestId('focus-start-pause'));
+    expect(ring).toHaveAttribute('data-running', 'true');
+    expect(ring).toHaveClass('focus-ring-breathing');
+
     act(() => {
       vi.advanceTimersByTime(5000);
     });
     expect(screen.getByTestId('focus-timer-display')).toHaveTextContent('24:55');
 
-    // Pause keeps remaining time
+    // Pause keeps remaining time and stops ring breathing
     fireEvent.click(screen.getByTestId('focus-start-pause'));
+    expect(ring).toHaveAttribute('data-running', 'false');
     act(() => {
       vi.advanceTimersByTime(4000);
     });
@@ -132,12 +187,12 @@ describe('FocusView', () => {
     expect(screen.getByTestId('focus-timer-display')).toHaveTextContent('25:00');
   });
 
-  it('logs a focus session to WorkspaceProvider and notifies desktop bridge on completion', async () => {
+  it('logs a focus session from empty state and notifies desktop bridge on completion', async () => {
     const notifyMock = vi.fn().mockResolvedValue(undefined);
     window.electronAPI = {
       isDesktop: true,
       platform: 'win32',
-      loadWorkspace: vi.fn().mockResolvedValue(null),
+      loadWorkspace: vi.fn().mockResolvedValue(createEmptyWorkspace()),
       saveWorkspace: vi.fn().mockResolvedValue(undefined),
       saveAsset: vi.fn().mockResolvedValue(undefined),
       loadAsset: vi.fn().mockResolvedValue(null),
@@ -155,7 +210,8 @@ describe('FocusView', () => {
       </>
     );
 
-    const initialCount = Number(screen.getByTestId('probe-sessions-count').textContent);
+    expect(screen.getByTestId('probe-sessions-count')).toHaveTextContent('0');
+    expect(screen.getByTestId('focus-today-minutes')).toHaveTextContent('0 мин');
 
     fireEvent.change(screen.getByTestId('focus-note-input'), {
       target: { value: 'Решение задач по стереометрии' },
@@ -167,9 +223,10 @@ describe('FocusView', () => {
       vi.advanceTimersByTime(25 * 60 * 1000);
     });
 
-    expect(Number(screen.getByTestId('probe-sessions-count').textContent)).toBe(initialCount + 1);
+    expect(screen.getByTestId('probe-sessions-count')).toHaveTextContent('1');
     expect(notifyMock).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId('focus-today-minutes')).toHaveTextContent('50 мин');
+    expect(screen.getByTestId('focus-today-minutes')).toHaveTextContent('25 мин');
+    expect(screen.queryByTestId('focus-empty-log')).not.toBeInTheDocument();
 
     // Switch to deep mode, run 2 minutes, and log early
     fireEvent.click(screen.getByTestId('focus-mode-deep'));
@@ -180,7 +237,7 @@ describe('FocusView', () => {
     expect(screen.getByTestId('focus-timer-display')).toHaveTextContent('02:00');
 
     fireEvent.click(screen.getByTestId('focus-complete-early'));
-    expect(Number(screen.getByTestId('probe-sessions-count').textContent)).toBe(initialCount + 2);
-    expect(screen.getByTestId('focus-today-minutes')).toHaveTextContent('52 мин');
+    expect(screen.getByTestId('probe-sessions-count')).toHaveTextContent('2');
+    expect(screen.getByTestId('focus-today-minutes')).toHaveTextContent('27 мин');
   });
 });

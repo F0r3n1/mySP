@@ -26,6 +26,7 @@ import { GlassButton, GlassCard, SubjectPill } from '../../components/GlassUI';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import type { NoteTemplate, StudyNote } from '../../types/domain';
 import { MarkdownPreview } from './MarkdownPreview';
+import './notes.css';
 
 type EditorViewMode = 'edit' | 'split' | 'preview';
 
@@ -377,7 +378,7 @@ export const NotesView: React.FC = () => {
       {/* Main Two-Pane Container */}
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-4">
         {/* Left Sidebar: Search, Filters, New Note Template Picker, Pinned & Notes List */}
-        <GlassCard className="w-full lg:w-[300px] xl:w-[320px] shrink-0 p-4 flex flex-col min-h-0 max-h-[420px] lg:max-h-full">
+        <GlassCard className="notes-panel-enter w-full lg:w-[300px] xl:w-[320px] shrink-0 p-4 flex flex-col min-h-0 max-h-[420px] lg:max-h-full">
           {/* Header + New Button */}
           <div className="relative flex items-center justify-between gap-2 mb-3">
             <div className="flex items-center gap-2">
@@ -402,7 +403,7 @@ export const NotesView: React.FC = () => {
               <div
                 role="menu"
                 aria-label="Выбор шаблона конспекта"
-                className="glass-panel-elevated absolute right-0 top-10 z-30 w-64 p-2 space-y-1"
+                className="notes-popover-in glass-panel-elevated absolute right-0 top-10 z-30 w-64 p-2 space-y-1"
               >
                 <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-muted)' }}>
                   Выберите шаблон
@@ -454,70 +455,119 @@ export const NotesView: React.FC = () => {
             )}
           </div>
 
-          {/* Subject Filter Pills */}
-          <div className="flex flex-wrap gap-1.5 mb-3">
-            <button
-              type="button"
-              onClick={() => setSubjectFilter('all')}
-              className="px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer"
-              style={
-                subjectFilter === 'all'
-                  ? {
-                      backgroundColor: 'var(--accent-primary)',
-                      color: 'var(--accent-primary-ink)',
+          {/* Subject Filter Pills (shown when subjects exist) */}
+          {subjects.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 mb-3">
+              <button
+                type="button"
+                onClick={() => setSubjectFilter('all')}
+                className="px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer"
+                style={
+                  subjectFilter === 'all'
+                    ? {
+                        backgroundColor: 'var(--accent-primary)',
+                        color: 'var(--accent-primary-ink)',
+                      }
+                    : {
+                        backgroundColor: 'var(--glass-surface-subtle)',
+                        color: 'var(--ink-secondary)',
+                        border: '1px solid var(--glass-border)',
+                      }
+                }
+              >
+                Все
+              </button>
+              {subjects.map((subj) => {
+                const active = subjectFilter === subj.id;
+                return (
+                  <button
+                    key={subj.id}
+                    type="button"
+                    onClick={() => setSubjectFilter(active ? 'all' : subj.id)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer"
+                    style={
+                      active
+                        ? {
+                            backgroundColor: `${subj.color}28`,
+                            color: subj.color,
+                            border: `1px solid ${subj.color}`,
+                          }
+                        : {
+                            backgroundColor: 'var(--glass-surface-subtle)',
+                            color: 'var(--ink-secondary)',
+                            border: '1px solid var(--glass-border)',
+                          }
                     }
-                  : {
-                      backgroundColor: 'var(--glass-surface-subtle)',
-                      color: 'var(--ink-secondary)',
-                      border: '1px solid var(--glass-border)',
-                    }
-              }
-            >
-              Все
-            </button>
-            {subjects.map((subj) => {
-              const active = subjectFilter === subj.id;
-              return (
-                <button
-                  key={subj.id}
-                  type="button"
-                  onClick={() => setSubjectFilter(active ? 'all' : subj.id)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer"
-                  style={
-                    active
-                      ? {
-                          backgroundColor: `${subj.color}28`,
-                          color: subj.color,
-                          border: `1px solid ${subj.color}`,
-                        }
-                      : {
-                          backgroundColor: 'var(--glass-surface-subtle)',
-                          color: 'var(--ink-secondary)',
-                          border: '1px solid var(--glass-border)',
-                        }
-                  }
-                >
-                  <span
-                    className="w-1.5 h-1.5 rounded-full"
-                    style={{ backgroundColor: subj.color }}
-                  />
-                  {subj.shortCode}
-                </button>
-              );
-            })}
-          </div>
+                  >
+                    <span
+                      className="w-1.5 h-1.5 rounded-full"
+                      style={{ backgroundColor: subj.color }}
+                    />
+                    {subj.shortCode}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           {/* Notes List */}
           <div className="flex-1 min-h-0 overflow-y-auto space-y-3 pr-1">
-            {filteredNotes.length === 0 ? (
+            {notes.length === 0 ? (
               <div
-                className="text-xs text-center py-8 px-3 rounded-[16px]"
+                data-testid="notes-sidebar-empty"
+                className="p-4 text-center rounded-[16px] space-y-3"
+                style={{
+                  backgroundColor: 'var(--glass-surface-subtle)',
+                  border: '1px dashed var(--glass-border-strong)',
+                }}
+              >
+                <div className="space-y-1">
+                  <div className="text-xs font-semibold" style={{ color: 'var(--ink-primary)' }}>
+                    Пока нет конспектов
+                  </div>
+                  <p className="text-[11px] leading-relaxed" style={{ color: 'var(--ink-muted)' }}>
+                    Начните с чистого листа, метода Корнелла или шпаргалки формул.
+                  </p>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  {(['free', 'cornell', 'formula'] as NoteTemplate[]).map((tpl) => (
+                    <button
+                      key={tpl}
+                      type="button"
+                      onClick={() => handleCreateNote(tpl)}
+                      className="w-full px-3 py-2 rounded-[12px] text-left text-xs font-medium glass-interactive transition-all cursor-pointer flex items-center justify-between"
+                      style={{
+                        backgroundColor: 'var(--glass-surface)',
+                        border: '1px solid var(--glass-border)',
+                        color: 'var(--ink-primary)',
+                      }}
+                    >
+                      <span>{TEMPLATE_META[tpl].label}</span>
+                      <Plus className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent-primary)' }} />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : filteredNotes.length === 0 ? (
+              <div
+                className="text-xs text-center py-8 px-3 rounded-[16px] space-y-2.5"
                 style={{
                   backgroundColor: 'var(--glass-surface-subtle)',
                   color: 'var(--ink-muted)',
                 }}
               >
-                Ничего не найдено. Создайте новый конспект или измените фильтр.
+                <div>Ничего не найдено по текущему фильтру.</div>
+                <GlassButton
+                  type="button"
+                  size="sm"
+                  variant="subtle"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setSubjectFilter('all');
+                  }}
+                >
+                  Сбросить фильтр
+                </GlassButton>
               </div>
             ) : (
               <>
@@ -550,9 +600,16 @@ export const NotesView: React.FC = () => {
         </GlassCard>
 
         {/* Right Editor & Preview Pane */}
-        <GlassCard elevated className="flex-1 min-w-0 min-h-0 p-4 sm:p-5 flex flex-col">
+        <GlassCard
+          elevated
+          className="notes-panel-enter flex-1 min-w-0 min-h-0 p-4 sm:p-5 flex flex-col"
+          style={{ animationDelay: '60ms' }}
+        >
           {!selectedNote ? (
-            <div className="flex-1 flex flex-col items-center justify-center text-center py-12 px-4">
+            <div
+              data-testid="notes-empty-pane"
+              className="notes-editor-reveal flex-1 flex flex-col items-center justify-center text-center py-10 px-4"
+            >
               <div
                 className="w-12 h-12 rounded-[16px] flex items-center justify-center mb-3"
                 style={{
@@ -563,21 +620,36 @@ export const NotesView: React.FC = () => {
                 <Sparkles className="w-5 h-5" />
               </div>
               <h2 className="text-base font-semibold" style={{ color: 'var(--ink-primary)' }}>
-                Выберите или создайте конспект
+                {notes.length === 0 ? 'Создайте первый конспект' : 'Выберите или создайте конспект'}
               </h2>
-              <p className="text-xs mt-1 max-w-sm" style={{ color: 'var(--ink-secondary)' }}>
-                Поддерживаются обычный конспект, метод Корнелла и листы формул с экспортом на доску.
+              <p className="text-xs mt-1 max-w-md" style={{ color: 'var(--ink-secondary)' }}>
+                Выберите подходящий формат записи — любой конспект можно оформить в Markdown и отправить на интерактивную доску.
               </p>
-              <GlassButton
-                type="button"
-                variant="primary"
-                size="md"
-                className="mt-4"
-                onClick={() => handleCreateNote('free')}
-              >
-                <Plus className="w-4 h-4" />
-                Создать конспект
-              </GlassButton>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mt-5 w-full max-w-xl">
+                {(['free', 'cornell', 'formula'] as NoteTemplate[]).map((tpl) => (
+                  <button
+                    key={tpl}
+                    type="button"
+                    data-testid={`notes-empty-create-${tpl}`}
+                    onClick={() => handleCreateNote(tpl)}
+                    className="p-3.5 rounded-[16px] text-left glass-interactive transition-all cursor-pointer space-y-1"
+                    style={{
+                      backgroundColor: 'var(--glass-surface-subtle)',
+                      border: '1px solid var(--glass-border)',
+                    }}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold" style={{ color: 'var(--ink-primary)' }}>
+                        {TEMPLATE_META[tpl].label}
+                      </span>
+                      <Plus className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent-primary)' }} />
+                    </div>
+                    <p className="text-[11px] leading-snug" style={{ color: 'var(--ink-secondary)' }}>
+                      {TEMPLATE_META[tpl].description}
+                    </p>
+                  </button>
+                ))}
+              </div>
             </div>
           ) : (
             <>
@@ -870,7 +942,10 @@ export const NotesView: React.FC = () => {
               )}
 
               {/* Content Workspace */}
-              <div className="flex-1 min-h-0 overflow-y-auto pt-3">
+              <div
+                key={`${selectedNote.id}-${viewMode}-${selectedNote.template}`}
+                className="notes-editor-reveal flex-1 min-h-0 overflow-y-auto pt-3"
+              >
                 {viewMode === 'preview' ? (
                   selectedNote.template === 'cornell' ? (
                     renderCornellPreview(selectedNote)

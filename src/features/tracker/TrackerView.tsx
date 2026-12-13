@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import gsap from 'gsap';
 import {
   ArrowLeft,
   ArrowRight,
@@ -15,6 +16,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
 import { GlassButton, GlassCard, GlassModal, SubjectPill } from '../../components/GlassUI';
@@ -128,6 +130,71 @@ export const TrackerView: React.FC = () => {
   );
   const [modalSubtaskDraft, setModalSubtaskDraft] = useState('');
   const [taskFormError, setTaskFormError] = useState<string | null>(null);
+
+  const summaryRef = useRef<HTMLDivElement>(null);
+  const subjectsSectionRef = useRef<HTMLDivElement>(null);
+  const tasksSectionRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (summaryRef.current) {
+      gsap.fromTo(
+        Array.from(summaryRef.current.children),
+        { opacity: 0.65, y: 8 },
+        {
+          opacity: 1,
+          y: 0,
+          duration: 0.28,
+          stagger: 0.04,
+          ease: 'power2.out',
+          clearProps: 'transform,opacity',
+        }
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (subjectsSectionRef.current) {
+      gsap.fromTo(
+        Array.from(subjectsSectionRef.current.children),
+        { opacity: 0.65, y: 8 },
+        {
+          opacity: 1,
+          y: 0,
+          duration: 0.26,
+          stagger: 0.04,
+          ease: 'power2.out',
+          clearProps: 'transform,opacity',
+        }
+      );
+    }
+  }, [sectionTab]);
+
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (tasksSectionRef.current) {
+      gsap.fromTo(
+        Array.from(tasksSectionRef.current.children),
+        { opacity: 0.65, y: 8 },
+        {
+          opacity: 1,
+          y: 0,
+          duration: 0.25,
+          stagger: 0.035,
+          ease: 'power2.out',
+          clearProps: 'transform,opacity',
+        }
+      );
+    }
+  }, [sectionTab, taskViewMode]);
+
+  const resetTaskFilters = () => {
+    setSearchQuery('');
+    setSubjectFilter('all');
+    setPriorityFilter('all');
+    setStatusFilter('all');
+  };
 
   const subjectMap = useMemo(() => {
     const map = new Map<string, Subject>();
@@ -337,7 +404,7 @@ export const TrackerView: React.FC = () => {
   return (
     <div data-testid="tracker-view" className="space-y-4 pb-6">
       {/* Top Summary Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div ref={summaryRef} className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <GlassCard className="p-3.5">
           <div className="text-[11px] font-medium" style={{ color: 'var(--ink-secondary)' }}>
             Выполнение задач
@@ -519,18 +586,34 @@ export const TrackerView: React.FC = () => {
           </div>
 
           {state.subjects.length === 0 ? (
-            <GlassCard className="p-6 text-center">
-              <p className="text-sm font-medium">Пока нет учебных предметов</p>
-              <p className="text-xs mt-1 mb-3" style={{ color: 'var(--ink-secondary)' }}>
-                Добавьте дисциплины, чтобы распределять задачи и отслеживать недельные цели.
+            <GlassCard data-testid="tracker-subjects-empty" className="p-6 text-center">
+              <div
+                className="w-10 h-10 rounded-[14px] mx-auto mb-3 flex items-center justify-center"
+                style={{
+                  backgroundColor: 'var(--accent-soft)',
+                  color: 'var(--accent-primary)',
+                  border: '1px solid var(--glass-border)',
+                }}
+              >
+                <BookOpen className="w-5 h-5" />
+              </div>
+              <p className="text-sm font-semibold">Предметы ещё не созданы</p>
+              <p className="text-xs mt-1 mb-4 max-w-md mx-auto leading-relaxed" style={{ color: 'var(--ink-secondary)' }}>
+                Добавьте учебные дисциплины, чтобы группировать задачи, выбирать цвета и отслеживать цель по часам в неделю.
               </p>
-              <GlassButton variant="primary" size="sm" onClick={openCreateSubjectModal}>
+              <GlassButton
+                variant="primary"
+                size="sm"
+                data-testid="tracker-empty-add-subject"
+                onClick={openCreateSubjectModal}
+              >
                 <Plus className="w-4 h-4" />
-                Добавить первый предмет
+                Создать предмет
               </GlassButton>
             </GlassCard>
           ) : (
             <div
+              ref={subjectsSectionRef}
               className={`grid gap-3 ${
                 sectionTab === 'subjects'
                   ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
@@ -766,16 +849,55 @@ export const TrackerView: React.FC = () => {
 
           {/* LIST VIEW */}
           {taskViewMode === 'list' && (
-            <div data-testid="tracker-list-view" className="space-y-2.5">
-              {filteredTasks.length === 0 ? (
-                <GlassCard className="p-8 text-center">
-                  <p className="text-sm font-medium">Задачи не найдены</p>
-                  <p className="text-xs mt-1 mb-3" style={{ color: 'var(--ink-secondary)' }}>
-                    Попробуйте изменить фильтры или создайте новую учебную задачу.
+            <div ref={tasksSectionRef} data-testid="tracker-list-view" className="space-y-2.5">
+              {state.tasks.length === 0 ? (
+                <GlassCard data-testid="tracker-tasks-empty" className="p-7 text-center">
+                  <div
+                    className="w-10 h-10 rounded-[14px] mx-auto mb-3 flex items-center justify-center"
+                    style={{
+                      backgroundColor: 'var(--accent-soft)',
+                      color: 'var(--accent-primary)',
+                      border: '1px solid var(--glass-border)',
+                    }}
+                  >
+                    <Sparkles className="w-5 h-5" />
+                  </div>
+                  <p className="text-sm font-semibold">Список задач пока пуст</p>
+                  <p className="text-xs mt-1 mb-4 max-w-md mx-auto leading-relaxed" style={{ color: 'var(--ink-secondary)' }}>
+                    {state.subjects.length === 0
+                      ? 'Сначала создайте хотя бы один предмет, а затем добавляйте задания, дедлайны и чек-листы подзадач.'
+                      : 'Добавьте первую учебную задачу, укажите приоритет, дедлайн и разбейте её на подзадачи.'}
                   </p>
-                  <GlassButton variant="primary" size="sm" onClick={() => openCreateTaskModal('todo')}>
-                    <Plus className="w-4 h-4" />
-                    Создать задачу
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    {state.subjects.length === 0 && (
+                      <GlassButton
+                        variant="subtle"
+                        size="sm"
+                        onClick={openCreateSubjectModal}
+                      >
+                        <Plus className="w-4 h-4" />
+                        Создать предмет
+                      </GlassButton>
+                    )}
+                    <GlassButton
+                      variant={state.subjects.length === 0 ? 'subtle' : 'primary'}
+                      size="sm"
+                      data-testid="tracker-empty-add-task"
+                      onClick={() => openCreateTaskModal('todo')}
+                    >
+                      <Plus className="w-4 h-4" />
+                      Добавить задачу
+                    </GlassButton>
+                  </div>
+                </GlassCard>
+              ) : filteredTasks.length === 0 ? (
+                <GlassCard data-testid="tracker-tasks-filtered-empty" className="p-7 text-center">
+                  <p className="text-sm font-medium">По заданным фильтрам задач не найдено</p>
+                  <p className="text-xs mt-1 mb-3" style={{ color: 'var(--ink-secondary)' }}>
+                    Сбросьте поиск или фильтры, чтобы снова увидеть весь список.
+                  </p>
+                  <GlassButton variant="subtle" size="sm" onClick={resetTaskFilters}>
+                    Сбросить фильтры
                   </GlassButton>
                 </GlassCard>
               ) : (
@@ -1053,10 +1175,31 @@ export const TrackerView: React.FC = () => {
 
           {/* KANBAN VIEW */}
           {taskViewMode === 'kanban' && (
-            <div
-              data-testid="tracker-kanban-view"
-              className="grid grid-cols-1 md:grid-cols-3 gap-3.5"
-            >
+            <div className="space-y-3">
+              {state.tasks.length === 0 && (
+                <GlassCard
+                  data-testid="tracker-kanban-empty"
+                  className="p-4 flex flex-wrap items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-2.5 text-xs" style={{ color: 'var(--ink-secondary)' }}>
+                    <Sparkles className="w-4 h-4 shrink-0" style={{ color: 'var(--accent-primary)' }} />
+                    <span>Канбан-доска готова. Добавьте первую задачу или нажмите «+» в нужной колонке.</span>
+                  </div>
+                  <GlassButton
+                    variant="primary"
+                    size="sm"
+                    onClick={() => openCreateTaskModal('todo')}
+                  >
+                    <Plus className="w-4 h-4" />
+                    Добавить задачу
+                  </GlassButton>
+                </GlassCard>
+              )}
+              <div
+                ref={tasksSectionRef}
+                data-testid="tracker-kanban-view"
+                className="grid grid-cols-1 md:grid-cols-3 gap-3.5"
+              >
               {KANBAN_COLUMNS.map((colStatus) => {
                 const colMeta = TASK_STATUS_META[colStatus];
                 const colTasks = kanbanGroups[colStatus];
@@ -1254,6 +1397,7 @@ export const TrackerView: React.FC = () => {
                   </GlassCard>
                 );
               })}
+              </div>
             </div>
           )}
         </section>
@@ -1489,6 +1633,19 @@ export const TrackerView: React.FC = () => {
                   </option>
                 ))}
               </select>
+              {state.subjects.length === 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTaskModalOpen(false);
+                    openCreateSubjectModal();
+                  }}
+                  className="mt-1 text-[11px] font-medium underline cursor-pointer"
+                  style={{ color: 'var(--accent-primary)' }}
+                >
+                  Создать предмет сейчас
+                </button>
+              )}
             </div>
 
             <div>

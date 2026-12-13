@@ -14,7 +14,27 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "node tests/e2e/run-e2e.mjs",
-    "test:electron": "node tests/e2e/electron-smoke.mjs"
+    "test:electron": "node tests/e2e/electron-smoke.mjs",
+    "pack:exe": "npm run build && electron-builder --win portable dir"
+  },
+  "build": {
+    "appId": "com.atelierstudy.desktop",
+    "productName": "Atelier Study",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "portable",
+        "dir"
+      ],
+      "signAndEditExecutable": false
+    }
   },
   "dependencies": {
     "gsap": "^3.12.7",
@@ -34,6 +54,7 @@
     "@vitejs/plugin-react": "^4.3.4",
     "concurrently": "^9.1.2",
     "electron": "^35.0.0",
+    "electron-builder": "^26.18.0",
     "esbuild": "^0.25.0",
     "jsdom": "^26.0.0",
     "playwright": "^1.50.1",

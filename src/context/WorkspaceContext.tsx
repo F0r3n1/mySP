@@ -1,5 +1,13 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { createSeedWorkspaceState } from '../data/seedData';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import { createDemoWorkspaceState, createSeedWorkspaceState } from '../data/seedData';
 import { loadWorkspaceState, saveWorkspaceState } from '../services/storage';
 import type {
   AnkiCard,
@@ -24,7 +32,14 @@ export function createId(prefix: string): string {
   return `${prefix}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-interface WorkspaceContextValue {
+export type WorkspaceSaveStatus = 'idle' | 'saving' | 'saved';
+
+export interface WorkspaceSaveMeta {
+  saveStatus: WorkspaceSaveStatus;
+  lastSavedAt: string | null;
+}
+
+export interface WorkspaceContextValue {
   state: StudyWorkspaceState;
   isReady: boolean;
   activeTab: TabId;
@@ -59,25 +74,110 @@ interface WorkspaceContextValue {
   setActiveBoard: (boardId: string) => void;
   createBoard: (title: string, background?: BoardBackground, subjectId?: string) => StudyBoard;
   updateBoard: (boardId: string, updater: (board: StudyBoard) => StudyBoard) => void;
+  renameBoard: (boardId: string, title: string) => void;
+  duplicateBoard: (boardId: string) => StudyBoard | null;
   deleteBoard: (boardId: string) => void;
+  clearAllData: () => void;
+  loadDemoData: () => void;
+  importWorkspaceData: (nextState: StudyWorkspaceState) => void;
   resetToDemoData: () => void;
 }
 
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 
+interface SaveMetaStore {
+  getSnapshot: () => WorkspaceSaveMeta;
+  subscribe: (listener: () => void) => () => void;
+  update: (next: WorkspaceSaveMeta) => void;
+}
+
+function createSaveMetaStore(): SaveMetaStore {
+  let snapshot: WorkspaceSaveMeta = { saveStatus: 'idle', lastSavedAt: null };
+  const listeners = new Set<() => void>();
+  return {
+    getSnapshot: () => snapshot,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    update: (next) => {
+      snapshot = next;
+      listeners.forEach((l) => l());
+    },
+  };
+}
+
+const SaveMetaContext = createContext<SaveMetaStore | null>(null);
+
+export function useWorkspaceSaveMeta(): WorkspaceSaveMeta {
+  const store = useContext(SaveMetaContext);
+  const fallbackSnapshot: WorkspaceSaveMeta = { saveStatus: 'idle', lastSavedAt: null };
+  return useSyncExternalStore(
+    store ? store.subscribe : () => () => {},
+    store ? store.getSnapshot : () => fallbackSnapshot,
+    store ? store.getSnapshot : () => fallbackSnapshot
+  );
+}
+
+function normalizeWorkspaceState(raw: StudyWorkspaceState): StudyWorkspaceState {
+  const fallback = createSeedWorkspaceState();
+  const settings: AppSettings = {
+    ...fallback.settings,
+    ...(raw.settings ?? {}),
+    theme: raw.settings?.theme === 'dark' ? 'dark' : 'light',
+  };
+  const boards =
+    Array.isArray(raw.boards) && raw.boards.length > 0 ? raw.boards : fallback.boards;
+  const activeBoardId = boards.some((b) => b.id === raw.activeBoardId)
+    ? raw.activeBoardId
+    : boards[0].id;
+
+  return {
+    version: 1,
+    settings,
+    subjects: Array.isArray(raw.subjects) ? raw.subjects : [],
+    tasks: Array.isArray(raw.tasks) ? raw.tasks : [],
+    events: Array.isArray(raw.events) ? raw.events : [],
+    focusSessions: Array.isArray(raw.focusSessions) ? raw.focusSessions : [],
+    decks: Array.isArray(raw.decks) ? raw.decks : [],
+    cards: Array.isArray(raw.cards) ? raw.cards : [],
+    notes: Array.isArray(raw.notes) ? raw.notes : [],
+    boards,
+    activeBoardId,
+  };
+}
+
 export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [state, setState] = useState<StudyWorkspaceState>(() => createSeedWorkspaceState());
   const [isReady, setIsReady] = useState(false);
   const [activeTab, setActiveTab] = useState<TabId>('dashboard');
+  const saveMetaStoreRef = useRef<SaveMetaStore | null>(null);
+  if (!saveMetaStoreRef.current) {
+    saveMetaStoreRef.current = createSaveMetaStore();
+  }
+  const stateRef = useRef(state);
+  stateRef.current = state;
   const saveTimeoutRef = useRef<number | null>(null);
   const hasHydratedRef = useRef(false);
+  const immediateSaveRef = useRef(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
     loadWorkspaceState().then((loaded) => {
       if (cancelled) return;
       if (loaded && loaded.version === 1) {
-        setState(loaded);
+        setState(normalizeWorkspaceState(loaded));
+        saveMetaStoreRef.current?.update({ saveStatus: 'saved', lastSavedAt: null });
       }
       hasHydratedRef.current = true;
       setIsReady(true);
@@ -96,10 +196,40 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     if (!hasHydratedRef.current) return;
     if (saveTimeoutRef.current !== null) {
       window.clearTimeout(saveTimeoutRef.current);
+      saveTimeoutRef.current = null;
     }
-    saveTimeoutRef.current = window.setTimeout(() => {
-      saveWorkspaceState(state);
-    }, 220);
+
+    const runSave = () => {
+      const prevMeta = saveMetaStoreRef.current?.getSnapshot();
+      saveMetaStoreRef.current?.update({
+        saveStatus: 'saving',
+        lastSavedAt: prevMeta?.lastSavedAt ?? null,
+      });
+      Promise.resolve(saveWorkspaceState(state))
+        .then(() => {
+          if (!mountedRef.current) return;
+          saveMetaStoreRef.current?.update({
+            saveStatus: 'saved',
+            lastSavedAt: new Date().toISOString(),
+          });
+        })
+        .catch(() => {
+          if (!mountedRef.current) return;
+          const cur = saveMetaStoreRef.current?.getSnapshot();
+          saveMetaStoreRef.current?.update({
+            saveStatus: 'idle',
+            lastSavedAt: cur?.lastSavedAt ?? null,
+          });
+        });
+    };
+
+    if (immediateSaveRef.current) {
+      immediateSaveRef.current = false;
+      runSave();
+      return;
+    }
+
+    saveTimeoutRef.current = window.setTimeout(runSave, 220);
     return () => {
       if (saveTimeoutRef.current !== null) {
         window.clearTimeout(saveTimeoutRef.current);
@@ -355,6 +485,53 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }));
   }, []);
 
+  const renameBoard = useCallback((boardId: string, title: string) => {
+    const trimmed = title.trim();
+    if (!trimmed) return;
+    setState((prev) => ({
+      ...prev,
+      boards: prev.boards.map((b) =>
+        b.id === boardId ? { ...b, title: trimmed, updatedAt: new Date().toISOString() } : b
+      ),
+    }));
+  }, []);
+
+  const duplicateBoard = useCallback((boardId: string): StudyBoard | null => {
+    const source = stateRef.current.boards.find((b) => b.id === boardId);
+    if (!source) return null;
+    const nowIso = new Date().toISOString();
+    const copy: StudyBoard = {
+      ...source,
+      id: createId('board'),
+      title: `${source.title} (копия)`,
+      viewport: { ...source.viewport },
+      elements: source.elements.map((el) => ({
+        ...el,
+        id: createId('el'),
+        ...(el.type === 'stroke'
+          ? { points: el.points.map((pt) => ({ ...pt })), bbox: { ...el.bbox } }
+          : {}),
+      })),
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    setState((prev) => {
+      const idx = prev.boards.findIndex((b) => b.id === boardId);
+      const nextBoards = [...prev.boards];
+      if (idx >= 0) {
+        nextBoards.splice(idx + 1, 0, copy);
+      } else {
+        nextBoards.push(copy);
+      }
+      return {
+        ...prev,
+        boards: nextBoards,
+        activeBoardId: copy.id,
+      };
+    });
+    return copy;
+  }, []);
+
   const deleteBoard = useCallback((boardId: string) => {
     setState((prev) => {
       if (prev.boards.length <= 1) return prev;
@@ -365,49 +542,70 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     });
   }, []);
 
-  const resetToDemoData = useCallback(() => {
-    const fresh = createSeedWorkspaceState();
-    setState(fresh);
+  const clearAllData = useCallback(() => {
+    immediateSaveRef.current = true;
+    setState(createSeedWorkspaceState());
   }, []);
 
+  const loadDemoData = useCallback(() => {
+    immediateSaveRef.current = true;
+    setState(createDemoWorkspaceState());
+  }, []);
+
+  const importWorkspaceData = useCallback((nextState: StudyWorkspaceState) => {
+    immediateSaveRef.current = true;
+    setState(normalizeWorkspaceState(nextState));
+  }, []);
+
+  const resetToDemoData = useCallback(() => {
+    loadDemoData();
+  }, [loadDemoData]);
+
   return (
-    <WorkspaceContext.Provider
-      value={{
-        state,
-        isReady,
-        activeTab,
-        setActiveTab,
-        setTheme,
-        toggleTheme,
-        updateSettings,
-        addSubject,
-        updateSubject,
-        deleteSubject,
-        addTask,
-        updateTask,
-        deleteTask,
-        addEvent,
-        updateEvent,
-        deleteEvent,
-        logFocusSession,
-        addDeck,
-        deleteDeck,
-        addCard,
-        updateCard,
-        deleteCard,
-        addNote,
-        updateNote,
-        deleteNote,
-        sendNoteToBoard,
-        setActiveBoard,
-        createBoard,
-        updateBoard,
-        deleteBoard,
-        resetToDemoData,
-      }}
-    >
-      {children}
-    </WorkspaceContext.Provider>
+    <SaveMetaContext.Provider value={saveMetaStoreRef.current}>
+      <WorkspaceContext.Provider
+        value={{
+          state,
+          isReady,
+          activeTab,
+          setActiveTab,
+          setTheme,
+          toggleTheme,
+          updateSettings,
+          addSubject,
+          updateSubject,
+          deleteSubject,
+          addTask,
+          updateTask,
+          deleteTask,
+          addEvent,
+          updateEvent,
+          deleteEvent,
+          logFocusSession,
+          addDeck,
+          deleteDeck,
+          addCard,
+          updateCard,
+          deleteCard,
+          addNote,
+          updateNote,
+          deleteNote,
+          sendNoteToBoard,
+          setActiveBoard,
+          createBoard,
+          updateBoard,
+          renameBoard,
+          duplicateBoard,
+          deleteBoard,
+          clearAllData,
+          loadDemoData,
+          importWorkspaceData,
+          resetToDemoData,
+        }}
+      >
+        {children}
+      </WorkspaceContext.Provider>
+    </SaveMetaContext.Provider>
   );
 };
 

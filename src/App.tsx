@@ -1,21 +1,25 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import gsap from 'gsap';
 import {
   BookOpen,
   Calendar as CalendarIcon,
   CheckSquare,
+  Download,
   FileText,
+  FolderOpen,
   Layers,
   LayoutDashboard,
   Moon,
   PenTool,
-  RotateCcw,
   Settings,
+  Sparkles,
   Sun,
   Timer,
+  Trash2,
+  Upload,
 } from 'lucide-react';
 import { GlassButton, GlassModal } from './components/GlassUI';
-import { useWorkspace } from './context/WorkspaceContext';
+import { useWorkspace, useWorkspaceSaveMeta } from './context/WorkspaceContext';
 import { AnkiView } from './features/anki';
 import { BoardView } from './features/board';
 import { CalendarView } from './features/calendar';
@@ -23,7 +27,7 @@ import { DashboardView } from './features/dashboard';
 import { FocusView } from './features/focus';
 import { NotesView } from './features/notes';
 import { TrackerView } from './features/tracker';
-import type { TabId } from './types/domain';
+import type { StudyWorkspaceState, TabId } from './types/domain';
 
 interface NavItem {
   id: TabId;
@@ -42,6 +46,73 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'board', label: 'Доска', shortcut: '7', icon: PenTool },
 ];
 
+function isValidWorkspaceBackup(value: unknown): value is StudyWorkspaceState {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Partial<StudyWorkspaceState>;
+  return (
+    candidate.version === 1 &&
+    typeof candidate.settings === 'object' &&
+    candidate.settings !== null &&
+    Array.isArray(candidate.boards)
+  );
+}
+
+function formatSavedTime(iso: string | null): string {
+  if (!iso) return '';
+  try {
+    return new Date(iso).toLocaleTimeString('ru-RU', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+  } catch {
+    return '';
+  }
+}
+
+const AmbientBackgroundOrbs: React.FC = () => (
+  <div className="liquid-ambient-layer" aria-hidden="true">
+    <div className="liquid-orb liquid-orb-1" />
+    <div className="liquid-orb liquid-orb-2" />
+    <div className="liquid-orb liquid-orb-3" />
+    <div className="liquid-orb liquid-orb-4" />
+  </div>
+);
+
+const AutoSaveBadge: React.FC = () => {
+  const { saveStatus, lastSavedAt } = useWorkspaceSaveMeta();
+  return (
+    <span
+      className="inline-flex items-center gap-1.5 text-[11px] px-2.5 py-0.5 rounded-full"
+      style={{
+        backgroundColor:
+          saveStatus === 'saving'
+            ? 'var(--semantic-warning-soft)'
+            : 'var(--semantic-success-soft)',
+        color:
+          saveStatus === 'saving'
+            ? 'var(--semantic-warning)'
+            : 'var(--semantic-success)',
+      }}
+    >
+      <span
+        className="w-1.5 h-1.5 rounded-full"
+        style={{
+          backgroundColor:
+            saveStatus === 'saving'
+              ? 'var(--semantic-warning)'
+              : 'var(--semantic-success)',
+        }}
+      />
+      {saveStatus === 'saving'
+        ? 'Сохранение…'
+        : lastSavedAt
+          ? `Автосохранение · ${formatSavedTime(lastSavedAt)}`
+          : 'Автосохранение активно'}
+    </span>
+  );
+};
+
 export default function App() {
   const {
     state,
@@ -50,10 +121,31 @@ export default function App() {
     setActiveTab,
     toggleTheme,
     updateSettings,
-    resetToDemoData,
+    clearAllData,
+    loadDemoData,
+    importWorkspaceData,
   } = useWorkspace();
+
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [userDataPath, setUserDataPath] = useState<string>('');
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [backupNotice, setBackupNotice] = useState<{
+    kind: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
   const contentRef = useRef<HTMLDivElement>(null);
+  const sidebarRef = useRef<HTMLElement>(null);
+  const navRef = useRef<HTMLElement>(null);
+  const navItemRefs = useRef<Partial<Record<TabId, HTMLButtonElement | null>>>({});
+  const sidebarAnimatedRef = useRef(false);
+  const backupInputRef = useRef<HTMLInputElement>(null);
+
+  const [pillStyle, setPillStyle] = useState<{ y: number; height: number; ready: boolean }>({
+    y: 0,
+    height: 0,
+    ready: false,
+  });
 
   const dueCardsCount = useMemo(() => {
     const now = Date.now();
@@ -64,6 +156,51 @@ export default function App() {
     () => state.tasks.filter((t) => t.status !== 'done').length,
     [state.tasks]
   );
+
+  // Measure and animate the sliding liquid glass pill behind the active sidebar item
+  useLayoutEffect(() => {
+    if (!isReady) return;
+    const updatePill = () => {
+      const btn = navItemRefs.current[activeTab];
+      if (!btn) return;
+      const height = btn.offsetHeight;
+      setPillStyle({
+        y: btn.offsetTop,
+        height,
+        ready: height > 0,
+      });
+    };
+
+    updatePill();
+    const navEl = navRef.current;
+    if (!navEl || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(updatePill);
+    observer.observe(navEl);
+    return () => observer.disconnect();
+  }, [activeTab, isReady, dueCardsCount, openTasksCount]);
+
+  // Sidebar stagger entrance on initial ready state
+  useEffect(() => {
+    if (!isReady || sidebarAnimatedRef.current) return;
+    sidebarAnimatedRef.current = true;
+    const asideEl = sidebarRef.current;
+    if (!asideEl) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const items = asideEl.querySelectorAll('[data-sidebar-stagger]');
+    if (items.length === 0) return;
+    gsap.fromTo(
+      items,
+      { opacity: 0, x: -12 },
+      {
+        opacity: 1,
+        x: 0,
+        duration: 0.34,
+        stagger: 0.04,
+        ease: 'power3.out',
+        clearProps: 'transform,opacity',
+      }
+    );
+  }, [isReady]);
 
   // Subtle spatial tab transition respecting prefers-reduced-motion
   useEffect(() => {
@@ -91,10 +228,74 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [setActiveTab]);
 
+  // Fetch Desktop userData path when Settings opens
+  useEffect(() => {
+    if (!settingsOpen) {
+      setConfirmClear(false);
+      setBackupNotice(null);
+      return;
+    }
+    let cancelled = false;
+    window.electronAPI?.getUserDataPath?.().then((path) => {
+      if (!cancelled && path) setUserDataPath(path);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [settingsOpen]);
+
+  const handleExportBackup = () => {
+    try {
+      const json = JSON.stringify(state, null, 2);
+      const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `atelier-study-backup-${dateStamp}.json`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      setBackupNotice({ kind: 'success', text: 'Резервная копия (.json) сохранена' });
+    } catch {
+      setBackupNotice({ kind: 'error', text: 'Не удалось создать резервную копию' });
+    }
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const rawText = await file.text();
+      const parsed: unknown = JSON.parse(rawText);
+      if (!isValidWorkspaceBackup(parsed)) {
+        setBackupNotice({
+          kind: 'error',
+          text: 'Неверный формат файла: выберите корректный .json бэкап Atelier Study',
+        });
+        return;
+      }
+      importWorkspaceData(parsed);
+      setConfirmClear(false);
+      setBackupNotice({ kind: 'success', text: 'Данные успешно восстановлены из копии' });
+    } catch {
+      setBackupNotice({
+        kind: 'error',
+        text: 'Ошибка чтения JSON-файла резервной копии',
+      });
+    }
+  };
+
   if (!isReady) {
     return (
       <div className="liquid-backdrop h-full w-full flex items-center justify-center">
-        <div className="glass-panel px-8 py-6 text-sm" style={{ color: 'var(--ink-secondary)' }}>
+        <AmbientBackgroundOrbs />
+        <div
+          className="relative z-10 glass-panel px-8 py-6 text-sm"
+          style={{ color: 'var(--ink-secondary)' }}
+        >
           Загрузка рабочего пространства…
         </div>
       </div>
@@ -102,11 +303,14 @@ export default function App() {
   }
 
   const isBoardFullBleed = activeTab === 'board';
+  const themeLabel = state.settings.theme === 'light' ? 'Светлая тема' : 'Тёмная тема';
 
   return (
     <div className="liquid-backdrop h-full w-full flex flex-col overflow-hidden select-none">
+      <AmbientBackgroundOrbs />
+
       {/* Subtle Desktop Drag Header */}
-      <header className="app-drag-region h-9 shrink-0 flex items-center justify-between px-4 pr-36">
+      <header className="relative z-10 app-drag-region h-9 shrink-0 flex items-center justify-between px-4 pr-36">
         <div className="flex items-center gap-2 text-xs font-medium" style={{ color: 'var(--ink-secondary)' }}>
           <span
             className="w-2 h-2 rounded-full"
@@ -127,21 +331,22 @@ export default function App() {
               border: '1px solid var(--glass-border)',
             }}
           >
-            {state.settings.theme === 'light' ? 'Тёплый бежевый' : 'Графитовый серый'}
+            {themeLabel}
           </span>
         </div>
       </header>
 
       {/* Main Desktop Shell */}
-      <div className="flex-1 min-h-0 flex gap-3 px-3 pb-3">
+      <div className="relative z-10 flex-1 min-h-0 flex gap-3 px-3 pb-3">
         {/* Left Liquid Glass Navigation Rail */}
         <aside
+          ref={sidebarRef}
           aria-label="Основная навигация"
           className="glass-panel w-[250px] shrink-0 flex flex-col justify-between p-3.5"
         >
           <div className="space-y-4">
             {/* Brand Card */}
-            <div className="flex items-center gap-3 px-2 py-1.5">
+            <div data-sidebar-stagger className="flex items-center gap-3 px-2 py-1.5">
               <div
                 className="w-9 h-9 rounded-[13px] flex items-center justify-center shrink-0"
                 style={{
@@ -160,8 +365,18 @@ export default function App() {
               </div>
             </div>
 
-            {/* Nav Items */}
-            <nav className="space-y-1">
+            {/* Nav Items with Sliding Liquid Glass Pill */}
+            <nav ref={navRef} className="relative space-y-1">
+              <div
+                aria-hidden="true"
+                className="glass-nav-pill"
+                style={{
+                  transform: `translate3d(0, ${pillStyle.y}px, 0)`,
+                  height: `${pillStyle.height}px`,
+                  opacity: pillStyle.ready ? 1 : 0,
+                }}
+              />
+
               {NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
                 const active = activeTab === item.id;
@@ -175,13 +390,17 @@ export default function App() {
                 return (
                   <button
                     key={item.id}
+                    ref={(el) => {
+                      navItemRefs.current[item.id] = el;
+                    }}
+                    data-sidebar-stagger
                     type="button"
                     data-testid={`nav-${item.id}`}
                     onClick={() => setActiveTab(item.id)}
                     aria-current={active ? 'page' : undefined}
-                    className="w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-[14px] text-[13px] font-medium transition-all duration-200 cursor-pointer"
+                    className="glass-nav-item w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-[14px] text-[13px] font-medium cursor-pointer"
                     style={
-                      active
+                      active && !pillStyle.ready
                         ? {
                             backgroundColor: 'var(--glass-surface-strong)',
                             color: 'var(--ink-primary)',
@@ -190,14 +409,14 @@ export default function App() {
                           }
                         : {
                             backgroundColor: 'transparent',
-                            color: 'var(--ink-secondary)',
+                            color: active ? 'var(--ink-primary)' : 'var(--ink-secondary)',
                             border: '1px solid transparent',
                           }
                     }
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
                       <span
-                        className="w-7 h-7 rounded-[10px] flex items-center justify-center shrink-0 transition-colors"
+                        className="w-7 h-7 rounded-[10px] flex items-center justify-center shrink-0 transition-all duration-200"
                         style={{
                           backgroundColor: active ? 'var(--accent-soft)' : 'transparent',
                           color: active ? 'var(--accent-primary)' : 'var(--ink-secondary)',
@@ -209,7 +428,7 @@ export default function App() {
                     </span>
                     {badgeCount > 0 && (
                       <span
-                        className="tabular-nums text-[11px] font-semibold px-2 py-0.5 rounded-full"
+                        className="tabular-nums text-[11px] font-semibold px-2 py-0.5 rounded-full transition-colors"
                         style={{
                           backgroundColor: active
                             ? 'var(--accent-primary)'
@@ -227,12 +446,16 @@ export default function App() {
           </div>
 
           {/* Bottom Controls: Theme Switcher + Settings */}
-          <div className="space-y-2 pt-3 border-t" style={{ borderColor: 'var(--glass-border)' }}>
+          <div
+            data-sidebar-stagger
+            className="space-y-2 pt-3 border-t"
+            style={{ borderColor: 'var(--glass-border)' }}
+          >
             <button
               type="button"
               data-testid="theme-toggle"
               onClick={toggleTheme}
-              className="w-full flex items-center justify-between px-3 py-2.5 rounded-[14px] text-xs font-medium glass-interactive transition-all cursor-pointer"
+              className="w-full flex items-center justify-between px-3 py-2.5 rounded-[14px] text-xs font-medium glass-interactive cursor-pointer"
               style={{
                 backgroundColor: 'var(--glass-surface-subtle)',
                 border: '1px solid var(--glass-border)',
@@ -245,16 +468,24 @@ export default function App() {
                 ) : (
                   <Moon className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
                 )}
-                <span>{state.settings.theme === 'light' ? 'Бежевое стекло' : 'Серое стекло'}</span>
+                <span>{themeLabel}</span>
               </span>
               <span
-                className="text-[10px] px-2 py-0.5 rounded-full"
+                aria-hidden="true"
+                className="w-8 h-4.5 rounded-full p-0.5 flex items-center transition-colors duration-200"
                 style={{
                   backgroundColor: 'var(--glass-surface-strong)',
-                  color: 'var(--ink-muted)',
+                  border: '1px solid var(--glass-border-strong)',
                 }}
               >
-                {state.settings.theme === 'light' ? 'Светлая' : 'Тёмная'}
+                <span
+                  className="w-3 h-3 rounded-full transition-transform duration-200"
+                  style={{
+                    backgroundColor: 'var(--accent-primary)',
+                    transform:
+                      state.settings.theme === 'dark' ? 'translateX(14px)' : 'translateX(0px)',
+                  }}
+                />
               </span>
             </button>
 
@@ -262,7 +493,7 @@ export default function App() {
               type="button"
               data-testid="open-settings"
               onClick={() => setSettingsOpen(true)}
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-[14px] text-xs font-medium transition-colors hover:opacity-90 cursor-pointer"
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-[14px] text-xs font-medium glass-btn-ghost cursor-pointer"
               style={{ color: 'var(--ink-secondary)' }}
             >
               <Settings className="w-4 h-4" />
@@ -295,9 +526,11 @@ export default function App() {
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         title="Настройки Atelier Study"
-        subtitle="Темы Liquid Glass, таймер и управление учебными данными"
+        subtitle="Оформление, таймер фокуса и хранение учебных данных"
+        maxWidth="max-w-xl"
       >
         <div className="space-y-5">
+          {/* Theme Selection */}
           <div>
             <label className="block text-xs font-medium mb-2" style={{ color: 'var(--ink-secondary)' }}>
               Оформление интерфейса
@@ -306,7 +539,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => updateSettings({ theme: 'light' })}
-                className="p-3 rounded-[16px] text-left transition-all cursor-pointer"
+                className="p-3 rounded-[16px] text-left glass-interactive cursor-pointer flex items-center gap-3"
                 style={{
                   backgroundColor:
                     state.settings.theme === 'light'
@@ -319,15 +552,26 @@ export default function App() {
                   }`,
                 }}
               >
-                <div className="text-sm font-medium">Бежевый Liquid Glass</div>
-                <div className="text-[11px] mt-0.5" style={{ color: 'var(--ink-secondary)' }}>
-                  Мягкая светлая палитра
+                <span
+                  aria-hidden="true"
+                  className="w-7 h-7 rounded-full shrink-0 border"
+                  style={{
+                    background: 'linear-gradient(135deg, #faf5ed 0%, #dfc9ae 100%)',
+                    borderColor: 'rgba(132, 106, 78, 0.35)',
+                  }}
+                />
+                <div>
+                  <div className="text-sm font-medium">Светлая тема</div>
+                  <div className="text-[11px] mt-0.5" style={{ color: 'var(--ink-secondary)' }}>
+                    Светлая · тёплый бежевый
+                  </div>
                 </div>
               </button>
+
               <button
                 type="button"
                 onClick={() => updateSettings({ theme: 'dark' })}
-                className="p-3 rounded-[16px] text-left transition-all cursor-pointer"
+                className="p-3 rounded-[16px] text-left glass-interactive cursor-pointer flex items-center gap-3"
                 style={{
                   backgroundColor:
                     state.settings.theme === 'dark'
@@ -340,14 +584,25 @@ export default function App() {
                   }`,
                 }}
               >
-                <div className="text-sm font-medium">Серый Liquid Glass</div>
-                <div className="text-[11px] mt-0.5" style={{ color: 'var(--ink-secondary)' }}>
-                  Спокойная тёмная палитра
+                <span
+                  aria-hidden="true"
+                  className="w-7 h-7 rounded-full shrink-0 border"
+                  style={{
+                    background: 'linear-gradient(135deg, #2b2e35 0%, #141518 100%)',
+                    borderColor: 'rgba(255, 255, 255, 0.25)',
+                  }}
+                />
+                <div>
+                  <div className="text-sm font-medium">Тёмная тема</div>
+                  <div className="text-[11px] mt-0.5" style={{ color: 'var(--ink-secondary)' }}>
+                    Тёмная · графитовый серый
+                  </div>
                 </div>
               </button>
             </div>
           </div>
 
+          {/* Focus Timer Durations */}
           <div className="grid grid-cols-3 gap-3">
             <div>
               <label className="block text-xs mb-1.5" style={{ color: 'var(--ink-secondary)' }}>
@@ -396,33 +651,189 @@ export default function App() {
             </div>
           </div>
 
+          {/* User Data Storage Transparency & Backup */}
           <div
-            className="p-3.5 rounded-[16px] flex items-center justify-between gap-4"
+            className="p-4 rounded-[18px] space-y-3.5"
             style={{
               backgroundColor: 'var(--glass-surface-subtle)',
               border: '1px solid var(--glass-border)',
             }}
           >
-            <div>
-              <div className="text-sm font-medium">Демо-данные для защиты</div>
-              <div className="text-xs mt-0.5" style={{ color: 'var(--ink-secondary)' }}>
-                Восстановить исходные предметы, карточки, конспекты и 3D-доску
-              </div>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold">Хранение и резервная копия</h3>
+              {settingsOpen && <AutoSaveBadge />}
             </div>
-            <GlassButton
-              variant="subtle"
-              size="sm"
-              onClick={() => {
-                resetToDemoData();
-                setSettingsOpen(false);
-              }}
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              Сбросить
-            </GlassButton>
+
+            {/* Storage Path (Electron) or Browser Storage Note */}
+            {window.electronAPI ? (
+              <div
+                className="p-2.5 rounded-[12px] flex items-center justify-between gap-3"
+                style={{
+                  backgroundColor: 'var(--glass-input)',
+                  border: '1px solid var(--glass-border)',
+                }}
+              >
+                <div className="min-w-0">
+                  <div className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
+                    Локальная папка данных (atelier-workspace.json и файлы доски):
+                  </div>
+                  <div
+                    data-testid="settings-storage-path"
+                    className="font-mono-code text-[11px] mt-0.5 break-all select-text"
+                    style={{ color: 'var(--ink-primary)' }}
+                  >
+                    {userDataPath || 'Определяется…'}
+                  </div>
+                </div>
+                {window.electronAPI.openUserDataFolder && (
+                  <GlassButton
+                    type="button"
+                    variant="subtle"
+                    size="sm"
+                    data-testid="settings-open-folder"
+                    onClick={() => window.electronAPI?.openUserDataFolder?.()}
+                    className="shrink-0"
+                  >
+                    <FolderOpen className="w-3.5 h-3.5" />
+                    Открыть папку
+                  </GlassButton>
+                )}
+              </div>
+            ) : (
+              <div className="text-xs leading-relaxed" style={{ color: 'var(--ink-secondary)' }}>
+                Данные автоматически сохраняются локально в браузере (localStorage и IndexedDB).
+                Скачайте резервную копию .json для переноса или сохранения архива.
+              </div>
+            )}
+
+            {/* Backup & Data Controls */}
+            <div className="flex flex-wrap items-center gap-2">
+              <GlassButton
+                type="button"
+                variant="subtle"
+                size="sm"
+                data-testid="settings-export-json"
+                onClick={handleExportBackup}
+              >
+                <Download className="w-3.5 h-3.5" />
+                Скачать копию (.json)
+              </GlassButton>
+
+              <GlassButton
+                type="button"
+                variant="subtle"
+                size="sm"
+                data-testid="settings-import-json"
+                onClick={() => backupInputRef.current?.click()}
+              >
+                <Upload className="w-3.5 h-3.5" />
+                Восстановить из (.json)
+              </GlassButton>
+              <input
+                ref={backupInputRef}
+                type="file"
+                accept=".json,application/json"
+                onChange={handleImportFile}
+                className="hidden"
+                data-testid="settings-import-input"
+              />
+
+              <GlassButton
+                type="button"
+                variant="subtle"
+                size="sm"
+                data-testid="settings-load-demo"
+                onClick={() => {
+                  loadDemoData();
+                  setConfirmClear(false);
+                  setBackupNotice({
+                    kind: 'success',
+                    text: 'Демонстрационные данные загружены',
+                  });
+                }}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                Загрузить демо-данные
+              </GlassButton>
+
+              {!confirmClear && (
+                <GlassButton
+                  type="button"
+                  variant="danger"
+                  size="sm"
+                  data-testid="settings-clear-all"
+                  onClick={() => setConfirmClear(true)}
+                  className="ml-auto"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Очистить всё
+                </GlassButton>
+              )}
+            </div>
+
+            {confirmClear && (
+              <div
+                className="p-2.5 rounded-[12px] flex flex-wrap items-center justify-between gap-2"
+                style={{
+                  backgroundColor: 'var(--semantic-danger-soft)',
+                  border: '1px solid var(--semantic-danger)',
+                }}
+              >
+                <span className="text-xs font-medium" style={{ color: 'var(--semantic-danger)' }}>
+                  Удалить все предметы, задачи, карточки, конспекты и доски?
+                </span>
+                <div className="flex items-center gap-2">
+                  <GlassButton
+                    type="button"
+                    variant="subtle"
+                    size="sm"
+                    onClick={() => setConfirmClear(false)}
+                  >
+                    Отмена
+                  </GlassButton>
+                  <GlassButton
+                    type="button"
+                    variant="danger"
+                    size="sm"
+                    data-testid="settings-confirm-clear"
+                    onClick={() => {
+                      clearAllData();
+                      setConfirmClear(false);
+                      setBackupNotice({
+                        kind: 'success',
+                        text: 'Все данные очищены. Стартовое пространство пустое',
+                      });
+                    }}
+                  >
+                    Да, очистить всё
+                  </GlassButton>
+                </div>
+              </div>
+            )}
+
+            {backupNotice && (
+              <div
+                className="text-xs px-3 py-2 rounded-[10px]"
+                style={{
+                  backgroundColor:
+                    backupNotice.kind === 'error'
+                      ? 'var(--semantic-danger-soft)'
+                      : 'var(--semantic-success-soft)',
+                  color:
+                    backupNotice.kind === 'error'
+                      ? 'var(--semantic-danger)'
+                      : 'var(--semantic-success)',
+                }}
+              >
+                {backupNotice.text}
+              </div>
+            )}
           </div>
 
-          <div className="text-[11px] flex items-center justify-between pt-1" style={{ color: 'var(--ink-muted)' }}>
+          <div
+            className="text-[11px] flex items-center justify-between pt-1"
+            style={{ color: 'var(--ink-muted)' }}
+          >
             <span>Горячие клавиши: Ctrl+1..7 для переключения вкладок</span>
             <span>{window.electronAPI ? 'Desktop (Electron)' : 'Web Preview'}</span>
           </div>

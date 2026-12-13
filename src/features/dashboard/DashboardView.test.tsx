@@ -2,7 +2,122 @@ import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { WorkspaceProvider, useWorkspace } from '../../context/WorkspaceContext';
+import type { StudyWorkspaceState } from '../../types/domain';
 import { DashboardView } from './DashboardView';
+
+const STORAGE_KEY = 'atelier-study-workspace-v1';
+
+function formatYMD(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function createEmptyWorkspace(): StudyWorkspaceState {
+  const nowIso = new Date().toISOString();
+  return {
+    version: 1,
+    settings: {
+      theme: 'light',
+      pomodoroMinutes: 25,
+      shortBreakMinutes: 5,
+      longBreakMinutes: 15,
+      soundEnabled: true,
+      ambientTrack: 'none',
+      ambientVolume: 0.35,
+    },
+    subjects: [],
+    tasks: [],
+    events: [],
+    focusSessions: [],
+    decks: [],
+    cards: [],
+    notes: [],
+    boards: [
+      {
+        id: 'board-main',
+        title: 'Основная доска',
+        background: 'dots',
+        snapToGrid: false,
+        viewport: { x: 0, y: 0, zoom: 1 },
+        elements: [],
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+    ],
+    activeBoardId: 'board-main',
+  };
+}
+
+function createPopulatedWorkspace(): StudyWorkspaceState {
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const todayStr = formatYMD(now);
+  return {
+    ...createEmptyWorkspace(),
+    subjects: [
+      {
+        id: 'subj-math',
+        name: 'Математика',
+        shortCode: 'МАТ',
+        color: '#946646',
+        goalHoursPerWeek: 6,
+        createdAt: nowIso,
+      },
+    ],
+    tasks: [
+      {
+        id: 'task-1',
+        title: 'Разобрать задачи на сечение призмы',
+        subjectId: 'subj-math',
+        status: 'in_progress',
+        priority: 'high',
+        dueDate: todayStr,
+        dueTime: '19:00',
+        subtasks: [],
+        createdAt: nowIso,
+      },
+    ],
+    events: [
+      {
+        id: 'evt-1',
+        title: 'Стереометрия: практика',
+        date: todayStr,
+        startTime: '10:00',
+        endTime: '11:30',
+        subjectId: 'subj-math',
+        kind: 'class',
+      },
+    ],
+    notes: [
+      {
+        id: 'note-1',
+        title: 'Конспект по стереометрии',
+        subjectId: 'subj-math',
+        template: 'cornell',
+        content: 'Основные формулы объёмов.',
+        tags: ['математика'],
+        pinned: true,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+    ],
+    boards: [
+      ...createEmptyWorkspace().boards,
+      {
+        id: 'board-cs',
+        title: 'Схемы алгоритмов',
+        background: 'grid',
+        snapToGrid: true,
+        viewport: { x: 0, y: 0, zoom: 1 },
+        elements: [],
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+    ],
+  };
+}
 
 const ActiveTabReader: React.FC = () => {
   const { activeTab, state } = useWorkspace();
@@ -14,7 +129,8 @@ const ActiveTabReader: React.FC = () => {
   );
 };
 
-function renderDashboard() {
+function renderDashboard(initialState: StudyWorkspaceState = createEmptyWorkspace()) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(initialState));
   return render(
     <WorkspaceProvider>
       <ActiveTabReader />
@@ -28,26 +144,46 @@ describe('DashboardView', () => {
     localStorage.clear();
   });
 
-  it('renders editorial header, KPI tiles, events, urgent tasks, and quick access cards', async () => {
-    renderDashboard();
+  it('renders clean empty states for empty workspace and displays Мои доски with ability to create and open boards', async () => {
+    renderDashboard(createEmptyWorkspace());
 
     const dashboard = await screen.findByTestId('dashboard-view');
     expect(dashboard).toBeInTheDocument();
+
+    expect(screen.getByText('Пока нет событий и дедлайнов')).toBeInTheDocument();
+    expect(screen.getByText('Задач пока нет')).toBeInTheDocument();
+    expect(screen.getByText('Конспектов пока нет')).toBeInTheDocument();
+
+    const boardsCard = screen.getByTestId('dashboard-boards-card');
+    expect(boardsCard).toBeInTheDocument();
+    expect(boardsCard).toHaveTextContent('Мои доски');
+    expect(boardsCard).toHaveTextContent('Основная доска');
+
+    // Create a new board right from "Мои доски"
+    fireEvent.click(screen.getByTestId('dashboard-new-board-btn'));
+    fireEvent.change(screen.getByLabelText(/Название доски/i), {
+      target: { value: 'Доска по физике' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Создать' }));
+
+    await waitFor(() => {
+      expect(boardsCard).toHaveTextContent('Доска по физике');
+    });
+
+    // Click created board card -> navigates to board
+    fireEvent.click(screen.getByText('Доска по физике'));
+    expect(screen.getByTestId('active-tab-value')).toHaveTextContent('board');
+  });
+
+  it('renders KPI tiles and navigates to focus, board, calendar, and notes from interactive cards', async () => {
+    renderDashboard(createPopulatedWorkspace());
+
+    await screen.findByTestId('dashboard-view');
 
     expect(screen.getByText('Задачи на сегодня')).toBeInTheDocument();
     expect(screen.getByText('Карточек к повторению')).toBeInTheDocument();
     expect(screen.getByText('Фокус сегодня')).toBeInTheDocument();
     expect(screen.getByText('Активные предметы')).toBeInTheDocument();
-
-    expect(screen.getByText('Ближайшие события')).toBeInTheDocument();
-    expect(screen.getByText('Срочные задачи')).toBeInTheDocument();
-    expect(screen.getByText('Быстрый доступ к доскам и конспектам')).toBeInTheDocument();
-  });
-
-  it('navigates to focus, board, calendar, and notes from interactive cards', async () => {
-    renderDashboard();
-
-    await screen.findByTestId('dashboard-view');
 
     fireEvent.click(screen.getByTestId('dashboard-cta-focus'));
     expect(screen.getByTestId('active-tab-value')).toHaveTextContent('focus');
@@ -55,16 +191,13 @@ describe('DashboardView', () => {
     fireEvent.click(screen.getByTestId('dashboard-cta-board'));
     expect(screen.getByTestId('active-tab-value')).toHaveTextContent('board');
 
-    // Click upcoming event -> jumps to calendar
     fireEvent.click(screen.getByText('Стереометрия: практика'));
     expect(screen.getByTestId('active-tab-value')).toHaveTextContent('calendar');
 
-    // Click pinned note -> jumps to notes
-    fireEvent.click(screen.getByText('Сложность алгоритмов — шпаргалка'));
+    fireEvent.click(screen.getByText('Конспект по стереометрии'));
     expect(screen.getByTestId('active-tab-value')).toHaveTextContent('notes');
 
-    // Click second board card ("Схемы алгоритмов" -> board-cs)
-    fireEvent.click(screen.getByText('Схемы алгоритмов'));
+    fireEvent.click(screen.getByTestId('dashboard-board-board-cs'));
     await waitFor(() => {
       expect(screen.getByTestId('active-board-value')).toHaveTextContent('board-cs');
       expect(screen.getByTestId('active-tab-value')).toHaveTextContent('board');
@@ -72,12 +205,12 @@ describe('DashboardView', () => {
   });
 
   it('toggles urgent task done state directly from Dashboard', async () => {
-    renderDashboard();
+    renderDashboard(createPopulatedWorkspace());
 
     await screen.findByTestId('dashboard-view');
 
-    const toggleBtn = screen.getByRole('button', {
-      name: /Отметить задачу «Разобрать задачи на сечение призмы и пирамиды» выполненной/i,
+    const toggleBtn = await screen.findByRole('button', {
+      name: /Отметить задачу «Разобрать задачи на сечение призмы» выполненной/i,
     });
     expect(toggleBtn).toHaveAttribute('aria-pressed', 'false');
 
@@ -85,7 +218,7 @@ describe('DashboardView', () => {
 
     await waitFor(() => {
       const updatedBtn = screen.getByRole('button', {
-        name: /Вернуть задачу «Разобрать задачи на сечение призмы и пирамиды» в работу/i,
+        name: /Вернуть задачу «Разобрать задачи на сечение призмы» в работу/i,
       });
       expect(updatedBtn).toHaveAttribute('aria-pressed', 'true');
     });
@@ -105,7 +238,7 @@ describe('DashboardView', () => {
     }));
 
     try {
-      renderDashboard();
+      renderDashboard(createEmptyWorkspace());
       const dashboard = await screen.findByTestId('dashboard-view');
       expect(dashboard).toBeVisible();
     } finally {

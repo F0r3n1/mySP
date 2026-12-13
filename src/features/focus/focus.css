@@ -1,0 +1,56 @@
+@keyframes focusRingBreathe {
+  0%,
+  100% {
+    transform: scale(1);
+    filter: drop-shadow(0 0 6px var(--accent-ring));
+  }
+  50% {
+    transform: scale(1.016);
+    filter: drop-shadow(0 0 18px var(--accent-ring));
+  }
+}
+
+@keyframes focusAuraPulse {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.72;
+    transform: scale(1.04);
+  }
+}
+
+@keyframes focusCardEnter {
+  from {
+    opacity: 0.35;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.focus-ring-breathing {
+  animation: focusRingBreathe 3.2s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  transform-origin: center;
+}
+
+.focus-aura-pulse {
+  animation: focusAuraPulse 3.2s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+
+.focus-card-enter {
+  animation: focusCardEnter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .focus-ring-breathing,
+  .focus-aura-pulse,
+  .focus-card-enter {
+    animation: none !important;
+    transform: none !important;
+  }
+}

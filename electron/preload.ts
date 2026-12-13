@@ -15,6 +15,8 @@ const api: ElectronBridgeAPI = {
     ipcRenderer.invoke('dialog:savePng', defaultName, dataUrl),
   setThemeOverlay: (theme: ThemeMode) => ipcRenderer.invoke('theme:setOverlay', theme),
   notify: (title: string, body: string) => ipcRenderer.invoke('notify:show', title, body),
+  getUserDataPath: () => ipcRenderer.invoke('app:getUserDataPath'),
+  openUserDataFolder: () => ipcRenderer.invoke('app:openUserDataFolder'),
 };
 
 contextBridge.exposeInMainWorld('electronAPI', api);

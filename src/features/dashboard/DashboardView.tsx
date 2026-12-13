@@ -9,14 +9,16 @@ import {
   Clock,
   FileText,
   Layers,
+  LayoutGrid,
   MapPin,
   PenTool,
   Pin,
   Play,
+  Plus,
   Sparkles,
   Timer,
 } from 'lucide-react';
-import { GlassButton, GlassCard, SubjectPill } from '../../components/GlassUI';
+import { GlassButton, GlassCard, GlassModal, SubjectPill } from '../../components/GlassUI';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import type { BoardBackground, CalendarEventKind, NoteTemplate, TaskItem, TaskPriority } from '../../types/domain';
 
@@ -87,6 +89,8 @@ const BOARD_BG_LABELS: Record<BoardBackground, string> = {
   cornell: 'Корнелл',
 };
 
+const BOARD_BG_OPTIONS: BoardBackground[] = ['dots', 'grid', 'ruled', 'blank', 'isometric', 'cornell'];
+
 const NOTE_TEMPLATE_LABELS: Record<NoteTemplate, string> = {
   free: 'Заметка',
   cornell: 'Корнелл',
@@ -109,9 +113,15 @@ interface UpcomingEntry {
 }
 
 export const DashboardView: React.FC = () => {
-  const { state, setActiveTab, setActiveBoard, updateTask } = useWorkspace();
+  const { state, setActiveTab, setActiveBoard, createBoard, updateTask } = useWorkspace();
   const rootRef = useRef<HTMLDivElement>(null);
   const [recentlyToggledIds, setRecentlyToggledIds] = useState<string[]>([]);
+
+  // Quick New Board Modal state
+  const [newBoardOpen, setNewBoardOpen] = useState(false);
+  const [newBoardTitle, setNewBoardTitle] = useState('');
+  const [newBoardBg, setNewBoardBg] = useState<BoardBackground>('dots');
+  const [newBoardSubjectId, setNewBoardSubjectId] = useState('');
 
   const now = useMemo(() => new Date(), []);
   const todayYmd = useMemo(() => formatLocalYMD(now), [now]);
@@ -131,12 +141,12 @@ export const DashboardView: React.FC = () => {
     const ctx = gsap.context(() => {
       gsap.fromTo(
         items,
-        { opacity: 0.65, y: 8 },
+        { opacity: 0.25, y: 12 },
         {
           opacity: 1,
           y: 0,
-          duration: 0.28,
-          stagger: 0.035,
+          duration: 0.44,
+          stagger: 0.08,
           ease: 'power3.out',
           clearProps: 'transform,opacity',
         }
@@ -174,12 +184,21 @@ export const DashboardView: React.FC = () => {
       openTasksCount: openTasks.length,
       dueCards,
       totalCardsCount: state.cards.length,
+      decksCount: state.decks.length,
       focusMinutesToday,
       focusSessionsTodayCount: todaySessions.length,
       subjectsCount: state.subjects.length,
       totalWeeklyGoal,
     };
-  }, [state.tasks, state.cards, state.focusSessions, state.subjects, todayYmd]);
+  }, [state.tasks, state.cards, state.decks.length, state.focusSessions, state.subjects, todayYmd]);
+
+  const isWorkspaceEmpty =
+    state.subjects.length === 0 &&
+    state.tasks.length === 0 &&
+    state.events.length === 0 &&
+    state.notes.length === 0 &&
+    state.decks.length === 0 &&
+    state.focusSessions.length === 0;
 
   // Combined upcoming events + due tasks
   const upcomingItems = useMemo<UpcomingEntry[]>(() => {
@@ -251,11 +270,8 @@ export const DashboardView: React.FC = () => {
       .slice(0, 6);
   }, [state.tasks, recentlyToggledIds]);
 
-  const recentBoards = useMemo(
-    () =>
-      [...state.boards]
-        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-        .slice(0, 4),
+  const allBoards = useMemo(
+    () => [...state.boards].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
     [state.boards]
   );
 
@@ -278,6 +294,21 @@ export const DashboardView: React.FC = () => {
   const handleOpenBoard = (boardId: string) => {
     setActiveBoard(boardId);
     setActiveTab('board');
+  };
+
+  const handleCreateBoard = (e: React.FormEvent, openImmediately = false) => {
+    e.preventDefault();
+    const title = newBoardTitle.trim();
+    if (!title) return;
+    const created = createBoard(title, newBoardBg, newBoardSubjectId || undefined);
+    setNewBoardTitle('');
+    setNewBoardBg('dots');
+    setNewBoardSubjectId('');
+    setNewBoardOpen(false);
+    if (openImmediately) {
+      setActiveBoard(created.id);
+      setActiveTab('board');
+    }
   };
 
   const handleOpenNote = (noteId: string) => {
@@ -315,15 +346,23 @@ export const DashboardView: React.FC = () => {
             </h1>
 
             <p className="text-sm leading-relaxed" style={{ color: 'var(--ink-secondary)' }}>
-              Сегодня запланировано{' '}
-              <span className="tabular-nums font-medium" style={{ color: 'var(--ink-primary)' }}>
-                {kpis.tasksToday}
-              </span>{' '}
-              задач на день и{' '}
-              <span className="tabular-nums font-medium" style={{ color: 'var(--ink-primary)' }}>
-                {kpis.dueCards}
-              </span>{' '}
-              карточек к повторению. Спокойный ритм поможет закрыть всё без спешки.
+              {isWorkspaceEmpty ? (
+                'Чистое пространство готово к работе. Добавьте предметы, создайте доску для схем или запустите фокус-сессию.'
+              ) : kpis.tasksToday === 0 && kpis.dueCards === 0 ? (
+                'На сегодня срочных задач и карточек к повторению нет — отличное время для конспектов, доски или глубокого фокуса.'
+              ) : (
+                <>
+                  Сегодня запланировано{' '}
+                  <span className="tabular-nums font-medium" style={{ color: 'var(--ink-primary)' }}>
+                    {kpis.tasksToday}
+                  </span>{' '}
+                  задач на день и{' '}
+                  <span className="tabular-nums font-medium" style={{ color: 'var(--ink-primary)' }}>
+                    {kpis.dueCards}
+                  </span>{' '}
+                  карточек к повторению. Спокойный ритм поможет закрыть всё без спешки.
+                </>
+              )}
             </p>
           </div>
 
@@ -367,7 +406,7 @@ export const DashboardView: React.FC = () => {
               {kpis.tasksToday}
             </div>
             <div className="text-[11px] tabular-nums" style={{ color: 'var(--ink-muted)' }}>
-              Всего активных: {kpis.openTasksCount}
+              {kpis.openTasksCount > 0 ? `Всего активных: ${kpis.openTasksCount}` : 'Нет активных задач'}
             </div>
           </div>
           <div
@@ -394,7 +433,9 @@ export const DashboardView: React.FC = () => {
               {kpis.dueCards}
             </div>
             <div className="text-[11px] tabular-nums" style={{ color: 'var(--ink-muted)' }}>
-              Всего в колодах: {kpis.totalCardsCount}
+              {kpis.decksCount === 0
+                ? 'Создайте первую колоду'
+                : `Всего в колодах: ${kpis.totalCardsCount}`}
             </div>
           </div>
           <div
@@ -448,7 +489,9 @@ export const DashboardView: React.FC = () => {
               {kpis.subjectsCount}
             </div>
             <div className="text-[11px] tabular-nums" style={{ color: 'var(--ink-muted)' }}>
-              Недельная цель: {kpis.totalWeeklyGoal} ч
+              {kpis.subjectsCount === 0
+                ? 'Добавьте первый предмет'
+                : `Недельная цель: ${kpis.totalWeeklyGoal} ч`}
             </div>
           </div>
           <div
@@ -499,15 +542,30 @@ export const DashboardView: React.FC = () => {
 
           {upcomingItems.length === 0 ? (
             <div
-              className="flex-1 flex flex-col items-center justify-center text-center py-8 rounded-[16px]"
-              style={{ backgroundColor: 'var(--glass-surface-subtle)' }}
+              className="flex-1 flex flex-col items-center justify-center text-center py-9 px-4 rounded-[18px] space-y-3"
+              style={{
+                backgroundColor: 'var(--glass-surface-subtle)',
+                border: '1px dashed var(--glass-border-strong)',
+              }}
             >
-              <p className="text-sm font-medium" style={{ color: 'var(--ink-secondary)' }}>
-                На ближайшие дни событий нет
-              </p>
-              <p className="text-xs mt-1" style={{ color: 'var(--ink-muted)' }}>
-                Добавьте занятие или учебную сессию в календаре
-              </p>
+              <div
+                className="w-10 h-10 rounded-[14px] flex items-center justify-center"
+                style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent-primary)' }}
+              >
+                <CalendarIcon className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <p className="text-sm font-medium" style={{ color: 'var(--ink-primary)' }}>
+                  Пока нет событий и дедлайнов
+                </p>
+                <p className="text-xs max-w-sm" style={{ color: 'var(--ink-secondary)' }}>
+                  Добавляйте пары, экзамены и учебные блоки в календаре — ближайшие появятся здесь.
+                </p>
+              </div>
+              <GlassButton type="button" variant="subtle" size="sm" onClick={() => setActiveTab('calendar')}>
+                <Plus className="w-3.5 h-3.5" />
+                Открыть календарь
+              </GlassButton>
             </div>
           ) : (
             <div className="space-y-2.5">
@@ -619,15 +677,39 @@ export const DashboardView: React.FC = () => {
 
           {urgentTasks.length === 0 ? (
             <div
-              className="flex-1 flex flex-col items-center justify-center text-center py-8 rounded-[16px]"
-              style={{ backgroundColor: 'var(--glass-surface-subtle)' }}
+              className="flex-1 flex flex-col items-center justify-center text-center py-9 px-4 rounded-[18px] space-y-3"
+              style={{
+                backgroundColor: 'var(--glass-surface-subtle)',
+                border: '1px dashed var(--glass-border-strong)',
+              }}
             >
-              <p className="text-sm font-medium" style={{ color: 'var(--semantic-success)' }}>
-                Все срочные задачи выполнены
-              </p>
-              <p className="text-xs mt-1" style={{ color: 'var(--ink-muted)' }}>
-                Откройте трекер, чтобы запланировать следующие шаги
-              </p>
+              <div
+                className="w-10 h-10 rounded-[14px] flex items-center justify-center"
+                style={{
+                  backgroundColor:
+                    state.tasks.length === 0 ? 'var(--semantic-warning-soft)' : 'var(--semantic-success-soft)',
+                  color: state.tasks.length === 0 ? 'var(--semantic-warning)' : 'var(--semantic-success)',
+                }}
+              >
+                <CheckSquare className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <p
+                  className="text-sm font-medium"
+                  style={{ color: state.tasks.length === 0 ? 'var(--ink-primary)' : 'var(--semantic-success)' }}
+                >
+                  {state.tasks.length === 0 ? 'Задач пока нет' : 'Все срочные задачи выполнены'}
+                </p>
+                <p className="text-xs max-w-xs" style={{ color: 'var(--ink-secondary)' }}>
+                  {state.tasks.length === 0
+                    ? 'Создавайте задачи по предметам в трекере и отслеживайте прогресс.'
+                    : 'Откройте трекер, чтобы запланировать следующие шаги.'}
+                </p>
+              </div>
+              <GlassButton type="button" variant="subtle" size="sm" onClick={() => setActiveTab('tracker')}>
+                <Plus className="w-3.5 h-3.5" />
+                {state.tasks.length === 0 ? 'Создать задачу' : 'Открыть трекер'}
+              </GlassButton>
             </div>
           ) : (
             <div className="space-y-2.5">
@@ -728,167 +810,339 @@ export const DashboardView: React.FC = () => {
         </GlassCard>
       </div>
 
-      {/* Quick Access to Boards & Pinned Notes */}
-      <GlassCard className="dashboard-bento-item p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold tracking-tight">Быстрый доступ к доскам и конспектам</h2>
-            <p className="text-[11px]" style={{ color: 'var(--ink-muted)' }}>
-              Моментальный переход к рабочим полотнам и закреплённым материалам
-            </p>
+      {/* Bottom Bento Row: Dedicated "Мои доски" Card + Quick Access Notes */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+        {/* Dedicated "Мои доски" Card showing ALL saved boards */}
+        <GlassCard
+          data-testid="dashboard-boards-card"
+          className="dashboard-bento-item lg:col-span-7 p-5 flex flex-col space-y-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div
+                className="w-8 h-8 rounded-[11px] flex items-center justify-center"
+                style={{
+                  backgroundColor: 'var(--accent-soft)',
+                  color: 'var(--accent-primary)',
+                }}
+              >
+                <LayoutGrid className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-base font-semibold tracking-tight">Мои доски</h2>
+                  <span
+                    className="text-[11px] tabular-nums font-medium px-2 py-0.5 rounded-full"
+                    style={{
+                      backgroundColor: 'var(--glass-surface-subtle)',
+                      color: 'var(--ink-secondary)',
+                    }}
+                  >
+                    {allBoards.length}
+                  </span>
+                </div>
+                <p className="text-[11px]" style={{ color: 'var(--ink-muted)' }}>
+                  Все сохранённые полотна — откройте нужное или создайте новое
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <GlassButton
+                type="button"
+                variant="subtle"
+                size="sm"
+                data-testid="dashboard-new-board-btn"
+                onClick={() => setNewBoardOpen(true)}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Новая доска
+              </GlassButton>
+            </div>
           </div>
-          <div className="flex items-center gap-3 text-xs font-medium">
-            <button
-              type="button"
-              onClick={() => setActiveTab('board')}
-              className="hover:opacity-80 transition-opacity cursor-pointer"
-              style={{ color: 'var(--accent-primary)' }}
+
+          {allBoards.length === 0 ? (
+            <div
+              className="flex-1 flex flex-col items-center justify-center text-center py-8 px-4 rounded-[18px] space-y-3"
+              style={{
+                backgroundColor: 'var(--glass-surface-subtle)',
+                border: '1px dashed var(--glass-border-strong)',
+              }}
             >
-              Все доски
-            </button>
-            <span style={{ color: 'var(--glass-border-strong)' }}>|</span>
+              <p className="text-sm font-medium" style={{ color: 'var(--ink-secondary)' }}>
+                Сохранённых досок пока нет
+              </p>
+              <GlassButton type="button" variant="primary" size="sm" onClick={() => setNewBoardOpen(true)}>
+                <Plus className="w-3.5 h-3.5" />
+                Создать доску
+              </GlassButton>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {allBoards.map((board) => {
+                const subject = board.subjectId ? subjectById.get(board.subjectId) : undefined;
+                const isActive = board.id === state.activeBoardId;
+                return (
+                  <button
+                    key={board.id}
+                    type="button"
+                    data-testid={`dashboard-board-${board.id}`}
+                    onClick={() => handleOpenBoard(board.id)}
+                    className="p-4 rounded-[18px] text-left glass-interactive transition-all flex flex-col justify-between gap-3 cursor-pointer"
+                    style={{
+                      backgroundColor: 'var(--glass-surface-subtle)',
+                      border: `1px solid ${isActive ? 'var(--accent-primary)' : 'var(--glass-border)'}`,
+                    }}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-sm font-semibold truncate" style={{ color: 'var(--ink-primary)' }}>
+                            {board.title}
+                          </span>
+                          {isActive && (
+                            <span
+                              className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full shrink-0"
+                              style={{
+                                backgroundColor: 'var(--accent-soft)',
+                                color: 'var(--accent-primary)',
+                              }}
+                            >
+                              Активная
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] mt-1 tabular-nums" style={{ color: 'var(--ink-muted)' }}>
+                          {BOARD_BG_LABELS[board.background]} ·{' '}
+                          {board.elements.length === 0
+                            ? 'Пустое полотно'
+                            : `${board.elements.length} элем.`}
+                        </div>
+                      </div>
+                      <PenTool className="w-4 h-4 shrink-0" style={{ color: 'var(--accent-primary)' }} />
+                    </div>
+
+                    {subject && (
+                      <div>
+                        <SubjectPill
+                          name={subject.name}
+                          shortCode={subject.shortCode}
+                          color={subject.color}
+                        />
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </GlassCard>
+
+        {/* Pinned & Recent Notes */}
+        <GlassCard className="dashboard-bento-item lg:col-span-5 p-5 flex flex-col space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div
+                className="w-8 h-8 rounded-[11px] flex items-center justify-center"
+                style={{
+                  backgroundColor: 'var(--semantic-info-soft)',
+                  color: 'var(--semantic-info)',
+                }}
+              >
+                <FileText className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="text-base font-semibold tracking-tight">Конспекты</h2>
+                <p className="text-[11px]" style={{ color: 'var(--ink-muted)' }}>
+                  Закреплённые и недавние записи
+                </p>
+              </div>
+            </div>
+
             <button
               type="button"
               onClick={() => setActiveTab('notes')}
-              className="hover:opacity-80 transition-opacity cursor-pointer"
+              className="inline-flex items-center gap-1 text-xs font-medium hover:opacity-80 transition-opacity cursor-pointer"
               style={{ color: 'var(--accent-primary)' }}
             >
-              Все конспекты
+              <span>Все конспекты</span>
+              <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
-        </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {/* Recent Boards */}
-          <div className="space-y-2.5">
-            <div className="text-xs font-semibold uppercase tracking-wider px-0.5" style={{ color: 'var(--ink-muted)' }}>
-              Недавние доски
-            </div>
-            {recentBoards.length === 0 ? (
+          {quickNotes.length === 0 ? (
+            <div
+              className="flex-1 flex flex-col items-center justify-center text-center py-8 px-4 rounded-[18px] space-y-3"
+              style={{
+                backgroundColor: 'var(--glass-surface-subtle)',
+                border: '1px dashed var(--glass-border-strong)',
+              }}
+            >
               <div
-                className="p-5 rounded-[16px] text-xs text-center"
+                className="w-10 h-10 rounded-[14px] flex items-center justify-center"
                 style={{
-                  backgroundColor: 'var(--glass-surface-subtle)',
-                  color: 'var(--ink-secondary)',
+                  backgroundColor: 'var(--semantic-info-soft)',
+                  color: 'var(--semantic-info)',
                 }}
               >
-                Досок пока нет
+                <FileText className="w-5 h-5" />
               </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {recentBoards.map((board) => {
-                  const subject = board.subjectId ? subjectById.get(board.subjectId) : undefined;
-                  return (
-                    <button
-                      key={board.id}
-                      type="button"
-                      onClick={() => handleOpenBoard(board.id)}
-                      className="p-4 rounded-[18px] text-left glass-interactive transition-all flex flex-col justify-between gap-3 cursor-pointer"
-                      style={{
-                        backgroundColor: 'var(--glass-surface-subtle)',
-                        border: '1px solid var(--glass-border)',
-                      }}
-                    >
+              <div className="space-y-1">
+                <p className="text-sm font-medium" style={{ color: 'var(--ink-primary)' }}>
+                  Конспектов пока нет
+                </p>
+                <p className="text-xs max-w-xs" style={{ color: 'var(--ink-secondary)' }}>
+                  Ведите записи в Markdown, шаблоне Корнелла или формате формул.
+                </p>
+              </div>
+              <GlassButton type="button" variant="subtle" size="sm" onClick={() => setActiveTab('notes')}>
+                <Plus className="w-3.5 h-3.5" />
+                Создать конспект
+              </GlassButton>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {quickNotes.map((note) => {
+                const subject = note.subjectId ? subjectById.get(note.subjectId) : undefined;
+                return (
+                  <button
+                    key={note.id}
+                    type="button"
+                    onClick={() => handleOpenNote(note.id)}
+                    className="w-full p-4 rounded-[18px] text-left glass-interactive transition-all flex flex-col justify-between gap-2.5 cursor-pointer"
+                    style={{
+                      backgroundColor: 'var(--glass-surface-subtle)',
+                      border: '1px solid var(--glass-border)',
+                    }}
+                  >
+                    <div className="space-y-1">
                       <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="text-sm font-semibold truncate" style={{ color: 'var(--ink-primary)' }}>
-                            {board.title}
-                          </div>
-                          <div className="text-[11px] mt-0.5 tabular-nums" style={{ color: 'var(--ink-muted)' }}>
-                            {BOARD_BG_LABELS[board.background]} · {board.elements.length} элем.
-                          </div>
+                        <div className="text-sm font-semibold line-clamp-1" style={{ color: 'var(--ink-primary)' }}>
+                          {note.title}
                         </div>
-                        <PenTool className="w-4 h-4 shrink-0" style={{ color: 'var(--accent-primary)' }} />
-                      </div>
-
-                      {subject && (
-                        <div>
-                          <SubjectPill
-                            name={subject.name}
-                            shortCode={subject.shortCode}
-                            color={subject.color}
-                          />
-                        </div>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* Pinned & Recent Notes */}
-          <div className="space-y-2.5">
-            <div className="text-xs font-semibold uppercase tracking-wider px-0.5" style={{ color: 'var(--ink-muted)' }}>
-              Конспекты
-            </div>
-            {quickNotes.length === 0 ? (
-              <div
-                className="p-5 rounded-[16px] text-xs text-center"
-                style={{
-                  backgroundColor: 'var(--glass-surface-subtle)',
-                  color: 'var(--ink-secondary)',
-                }}
-              >
-                Конспектов пока нет
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {quickNotes.map((note) => {
-                  const subject = note.subjectId ? subjectById.get(note.subjectId) : undefined;
-                  return (
-                    <button
-                      key={note.id}
-                      type="button"
-                      onClick={() => handleOpenNote(note.id)}
-                      className="p-4 rounded-[18px] text-left glass-interactive transition-all flex flex-col justify-between gap-3 cursor-pointer"
-                      style={{
-                        backgroundColor: 'var(--glass-surface-subtle)',
-                        border: '1px solid var(--glass-border)',
-                      }}
-                    >
-                      <div className="space-y-1.5">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="text-sm font-semibold line-clamp-1" style={{ color: 'var(--ink-primary)' }}>
-                            {note.title}
-                          </div>
-                          {note.pinned ? (
-                            <Pin className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent-primary)' }} />
-                          ) : (
-                            <FileText className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--ink-muted)' }} />
-                          )}
-                        </div>
-                        <p className="text-xs line-clamp-2" style={{ color: 'var(--ink-secondary)' }}>
-                          {note.summary || note.content.replace(/[#>*`]/g, '').trim()}
-                        </p>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span
-                          className="text-[11px] px-2 py-0.5 rounded-full"
-                          style={{
-                            backgroundColor: 'var(--glass-surface-strong)',
-                            color: 'var(--ink-secondary)',
-                          }}
-                        >
-                          {NOTE_TEMPLATE_LABELS[note.template]}
-                        </span>
-                        {subject && (
-                          <SubjectPill
-                            name={subject.name}
-                            shortCode={subject.shortCode}
-                            color={subject.color}
-                          />
+                        {note.pinned ? (
+                          <Pin className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent-primary)' }} />
+                        ) : (
+                          <FileText className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--ink-muted)' }} />
                         )}
                       </div>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+                      <p className="text-xs line-clamp-2" style={{ color: 'var(--ink-secondary)' }}>
+                        {note.summary || note.content.replace(/[#>*`]/g, '').trim()}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className="text-[11px] px-2 py-0.5 rounded-full"
+                        style={{
+                          backgroundColor: 'var(--glass-surface-strong)',
+                          color: 'var(--ink-secondary)',
+                        }}
+                      >
+                        {NOTE_TEMPLATE_LABELS[note.template]}
+                      </span>
+                      {subject && (
+                        <SubjectPill
+                          name={subject.name}
+                          shortCode={subject.shortCode}
+                          color={subject.color}
+                        />
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </GlassCard>
+      </div>
+
+      {/* Modal: Create New Board right from Dashboard */}
+      <GlassModal
+        open={newBoardOpen}
+        onClose={() => setNewBoardOpen(false)}
+        title="Новая учебная доска"
+        subtitle="Выберите название, разметку полотна и предмет"
+      >
+        <form onSubmit={(e) => handleCreateBoard(e, false)} className="space-y-4">
+          <div>
+            <label htmlFor="dashboard-board-title" className="block text-xs font-medium mb-1.5" style={{ color: 'var(--ink-secondary)' }}>
+              Название доски
+            </label>
+            <input
+              id="dashboard-board-title"
+              type="text"
+              required
+              value={newBoardTitle}
+              onChange={(e) => setNewBoardTitle(e.target.value)}
+              placeholder="Например: Стереометрия — сечения"
+              className="glass-input w-full px-3 py-2 text-sm"
+            />
           </div>
-        </div>
-      </GlassCard>
+
+          <div>
+            <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--ink-secondary)' }}>
+              Разметка полотна
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              {BOARD_BG_OPTIONS.map((bg) => (
+                <button
+                  key={bg}
+                  type="button"
+                  onClick={() => setNewBoardBg(bg)}
+                  className="px-3 py-2 rounded-[12px] text-xs font-medium transition-all cursor-pointer"
+                  style={{
+                    backgroundColor:
+                      newBoardBg === bg ? 'var(--accent-soft)' : 'var(--glass-surface-subtle)',
+                    color: newBoardBg === bg ? 'var(--accent-primary)' : 'var(--ink-secondary)',
+                    border: `1px solid ${newBoardBg === bg ? 'var(--accent-primary)' : 'var(--glass-border)'}`,
+                  }}
+                >
+                  {BOARD_BG_LABELS[bg]}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {state.subjects.length > 0 && (
+            <div>
+              <label htmlFor="dashboard-board-subject" className="block text-xs font-medium mb-1.5" style={{ color: 'var(--ink-secondary)' }}>
+                Предмет (необязательно)
+              </label>
+              <select
+                id="dashboard-board-subject"
+                value={newBoardSubjectId}
+                onChange={(e) => setNewBoardSubjectId(e.target.value)}
+                className="glass-input w-full px-3 py-2 text-sm"
+              >
+                <option value="">Без привязки к предмету</option>
+                {state.subjects.map((subject) => (
+                  <option key={subject.id} value={subject.id}>
+                    {subject.shortCode} · {subject.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <div className="flex flex-wrap justify-end gap-2 pt-2">
+            <GlassButton type="button" variant="ghost" onClick={() => setNewBoardOpen(false)}>
+              Отмена
+            </GlassButton>
+            <GlassButton type="submit" variant="subtle">
+              Создать
+            </GlassButton>
+            <GlassButton
+              type="button"
+              variant="primary"
+              disabled={!newBoardTitle.trim()}
+              onClick={(e) => handleCreateBoard(e, true)}
+            >
+              Создать и открыть
+            </GlassButton>
+          </div>
+        </form>
+      </GlassModal>
     </div>
   );
 };

@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceProvider } from '../../context/WorkspaceContext';
 import { BoardView } from './BoardView';
 import { detectImportKind, importFilesToBoard } from './fileImporter';
@@ -62,6 +62,10 @@ function createMockCanvasContext(): CanvasRenderingContext2D {
 }
 
 describe('BoardView & fileImporter', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it('detects supported import file types cleanly', () => {
     expect(detectImportKind('lecture.pdf', 'application/pdf')).toBe('pdf');
     expect(detectImportKind('diagram.PNG', 'image/png')).toBe('image');
@@ -177,6 +181,89 @@ describe('BoardView & fileImporter', () => {
 
       await waitFor(() => {
         expect(switcher.selectedOptions[0].textContent).not.toBe(afterAddText);
+      });
+    } finally {
+      spyCtx.mockRestore();
+    }
+  });
+
+  it('manages old boards via board gallery (create, rename, duplicate, switch) and toggles empty hint', async () => {
+    const mockCtx = createMockCanvasContext();
+    const spyCtx = vi
+      .spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockReturnValue(mockCtx);
+
+    try {
+      render(
+        <WorkspaceProvider>
+          <div style={{ width: 1200, height: 800 }}>
+            <BoardView />
+          </div>
+        </WorkspaceProvider>
+      );
+
+      const switcher = screen.getByTestId('board-switcher') as HTMLSelectElement;
+      const firstBoardId = switcher.value;
+
+      // Create a fresh empty board via New Board modal
+      fireEvent.click(screen.getByTestId('board-new-btn'));
+      fireEvent.change(screen.getByTestId('board-new-title-input'), {
+        target: { value: 'Алгебра' },
+      });
+      fireEvent.click(screen.getByTestId('board-new-submit-btn'));
+
+      await waitFor(() => {
+        expect(switcher.selectedOptions[0].textContent).toContain('Алгебра');
+      });
+      const secondBoardId = switcher.value;
+      expect(secondBoardId).not.toBe(firstBoardId);
+
+      // Empty board shows hint; adding an element hides it
+      expect(screen.getByTestId('board-empty-hint')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId('board-tool-sticky'));
+      fireEvent.pointerDown(screen.getByTestId('board-canvas'), {
+        button: 0,
+        clientX: 320,
+        clientY: 260,
+      });
+      fireEvent.pointerUp(screen.getByTestId('board-canvas'));
+
+      await waitFor(() => {
+        expect(screen.queryByTestId('board-empty-hint')).not.toBeInTheDocument();
+      });
+
+      // Open Board Manager gallery
+      const managerBtn = screen.getByTestId('board-manager-btn');
+      fireEvent.click(managerBtn);
+      expect(screen.getByTestId('board-manager-panel')).toBeInTheDocument();
+      expect(screen.getByTestId(`board-manager-item-${firstBoardId}`)).toBeInTheDocument();
+      expect(screen.getByTestId(`board-manager-item-${secondBoardId}`)).toBeInTheDocument();
+
+      // Rename the older first board
+      fireEvent.click(screen.getByTestId(`board-manager-rename-${firstBoardId}`));
+      const renameInput = screen.getByTestId(`board-manager-rename-input-${firstBoardId}`);
+      fireEvent.change(renameInput, { target: { value: 'Архив лекций' } });
+      fireEvent.submit(renameInput.closest('form')!);
+
+      await waitFor(() => {
+        expect(screen.getByTestId(`board-manager-item-${firstBoardId}`).textContent).toContain(
+          'Архив лекций'
+        );
+      });
+
+      // Duplicate the second board
+      const countBeforeDup = switcher.options.length;
+      fireEvent.click(screen.getByTestId(`board-manager-duplicate-${secondBoardId}`));
+      await waitFor(() => {
+        expect(switcher.options.length).toBe(countBeforeDup + 1);
+      });
+
+      // Switch back to the older renamed board by clicking its card
+      fireEvent.click(screen.getByTestId(`board-manager-item-${firstBoardId}`));
+      await waitFor(() => {
+        expect(switcher.value).toBe(firstBoardId);
+        expect(screen.queryByTestId('board-manager-panel')).not.toBeInTheDocument();
       });
     } finally {
       spyCtx.mockRestore();

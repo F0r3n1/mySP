@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Notification } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Notification, shell } from 'electron';
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import type { StudyWorkspaceState, ThemeMode } from '../src/types/domain';
@@ -155,6 +155,16 @@ app.whenReady().then(() => {
     if (Notification.isSupported()) {
       new Notification({ title, body }).show();
     }
+  });
+
+  ipcMain.handle('app:getUserDataPath', () => {
+    const { userData } = getDataPaths();
+    return userData;
+  });
+
+  ipcMain.handle('app:openUserDataFolder', async () => {
+    const { userData } = getDataPaths();
+    await shell.openPath(userData);
   });
 
   createWindow();

@@ -43,36 +43,16 @@ export const GlassButton: React.FC<GlassButtonProps> = ({
     lg: 'px-5 py-2.5 text-sm rounded-[16px] gap-2',
   }[size];
 
-  const variantStyle: React.CSSProperties =
-    variant === 'primary'
-      ? {
-          backgroundColor: 'var(--accent-primary)',
-          color: 'var(--accent-primary-ink)',
-          border: '1px solid transparent',
-          boxShadow: '0 8px 20px -6px var(--accent-ring)',
-        }
-      : variant === 'danger'
-        ? {
-            backgroundColor: 'var(--semantic-danger-soft)',
-            color: 'var(--semantic-danger)',
-            border: '1px solid transparent',
-          }
-        : variant === 'ghost'
-          ? {
-              backgroundColor: 'transparent',
-              color: 'var(--ink-secondary)',
-              border: '1px solid transparent',
-            }
-          : {
-              backgroundColor: 'var(--glass-surface-subtle)',
-              color: 'var(--ink-primary)',
-              border: '1px solid var(--glass-border)',
-            };
+  const variantClass = {
+    primary: 'glass-btn-primary',
+    danger: 'glass-btn-danger',
+    ghost: 'glass-btn-ghost',
+    subtle: 'glass-btn-subtle',
+  }[variant];
 
   return (
     <button
-      style={variantStyle}
-      className={`inline-flex items-center justify-center font-medium transition-[transform,opacity] duration-150 hover:opacity-90 active:scale-[0.98] disabled:opacity-45 disabled:pointer-events-none cursor-pointer ${sizeClasses} ${className}`.trim()}
+      className={`glass-btn ${variantClass} inline-flex items-center justify-center font-medium disabled:opacity-45 disabled:pointer-events-none cursor-pointer ${sizeClasses} ${className}`.trim()}
       {...rest}
     >
       {children}
@@ -97,6 +77,27 @@ export const GlassModal: React.FC<GlassModalProps> = ({
   maxWidth = 'max-w-lg',
   children,
 }) => {
+  const [rendered, setRendered] = React.useState(open);
+
+  React.useEffect(() => {
+    if (open) {
+      setRendered(true);
+      return;
+    }
+    if (!rendered) return;
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced) {
+      setRendered(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setRendered(false);
+    }, 170);
+    return () => window.clearTimeout(timer);
+  }, [open, rendered]);
+
   React.useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -106,21 +107,30 @@ export const GlassModal: React.FC<GlassModalProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose]);
 
-  if (!open) return null;
+  if (!open && !rendered) return null;
+
+  const isClosing = !open && rendered;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style={{ backgroundColor: 'rgba(15, 14, 12, 0.32)', backdropFilter: 'blur(8px)' }}
+      className={`fixed inset-0 z-50 flex items-center justify-center p-4 ${
+        isClosing
+          ? 'glass-modal-backdrop--closing pointer-events-none'
+          : 'glass-modal-backdrop--open'
+      }`}
+      aria-hidden={isClosing || undefined}
+      style={{ backgroundColor: 'rgba(14, 13, 12, 0.36)', backdropFilter: 'blur(10px)' }}
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (!isClosing && e.target === e.currentTarget) onClose();
       }}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`glass-panel-elevated w-full ${maxWidth} p-6 max-h-[88vh] overflow-y-auto`}
+        className={`glass-panel-elevated w-full ${maxWidth} p-6 max-h-[88vh] overflow-y-auto ${
+          isClosing ? 'glass-modal-panel--closing' : 'glass-modal-panel--open'
+        }`}
       >
         <div className="flex items-start justify-between gap-4 mb-5">
           <div>
@@ -137,10 +147,11 @@ export const GlassModal: React.FC<GlassModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Закрыть"
-            className="p-1.5 rounded-full transition-colors hover:opacity-80 cursor-pointer"
+            className="glass-btn p-1.5 rounded-full hover:opacity-80 cursor-pointer"
             style={{
               backgroundColor: 'var(--glass-surface-subtle)',
               color: 'var(--ink-secondary)',
+              border: '1px solid var(--glass-border)',
             }}
           >
             <X className="w-4 h-4" />

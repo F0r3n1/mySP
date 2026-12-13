@@ -12,24 +12,28 @@ import {
   Hand,
   Highlighter,
   ImageDown,
+  Layers,
   Lock,
   Magnet,
   Map as MapIcon,
   Maximize2,
   Minus,
   MousePointer2,
+  Pencil,
   PenTool,
   Plus,
   Redo2,
   RotateCcw,
   SendToBack,
   Shapes,
+  Sparkles,
   Square,
   StickyNote,
   Trash2,
   Type,
   Undo2,
   Unlock,
+  X,
 } from 'lucide-react';
 import { GlassButton, GlassModal } from '../../components/GlassUI';
 import { createId, useWorkspace } from '../../context/WorkspaceContext';
@@ -48,7 +52,9 @@ import type {
   BoardTool,
   BoardViewport,
   Shape3DKind,
+  StudyBoard,
 } from '../../types/domain';
+import './boardAnimations.css';
 import {
   canRedo,
   canUndo,
@@ -169,6 +175,27 @@ interface EditingOverlayState {
   value: string;
 }
 
+function formatBoardUpdatedAt(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return 'недавно';
+  const diffMs = Date.now() - date.getTime();
+  if (diffMs < 60_000) return 'только что';
+  const now = new Date();
+  const isToday =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+  if (isToday) {
+    return `сегодня, ${date.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`;
+  }
+  return date.toLocaleString('ru-RU', {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
 export const BoardView: React.FC = () => {
   const {
     state,
@@ -197,9 +224,12 @@ export const BoardView: React.FC = () => {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [editingInline, setEditingInline] = useState<EditingOverlayState | null>(null);
   const [editingDocModal, setEditingDocModal] = useState<BoardDocCardElement | null>(null);
+  const [boardManagerOpen, setBoardManagerOpen] = useState<boolean>(false);
+  const [renamingBoardId, setRenamingBoardId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState<string>('');
   const [newBoardModalOpen, setNewBoardModalOpen] = useState<boolean>(false);
   const [newBoardTitle, setNewBoardTitle] = useState<string>('');
-  const [newBoardBg, setNewBoardBg] = useState<BoardBackground>('grid');
+  const [newBoardBg, setNewBoardBg] = useState<BoardBackground>('dots');
   const [minimapOpen, setMinimapOpen] = useState<boolean>(false);
   const [isDragOver, setIsDragOver] = useState<boolean>(false);
   const [importProgress, setImportProgress] = useState<ImportProgress | null>(null);
@@ -736,6 +766,10 @@ export const BoardView: React.FC = () => {
 
       if (e.key === 'Escape') {
         setShape3DPopoverOpen(false);
+    setBoardManagerOpen(false);
+    setRenamingBoardId(null);
+        setBoardManagerOpen(false);
+        setRenamingBoardId(null);
         setSelectedIds([]);
         setActiveTool('select');
         return;
@@ -843,6 +877,39 @@ export const BoardView: React.FC = () => {
     applyZoom(clampZoom(viewportRef.current.zoom * factor), local);
   };
 
+  const handleRenameBoard = useCallback(
+    (boardId: string, nextTitle: string) => {
+      const trimmed = nextTitle.trim();
+      if (!trimmed) return;
+      updateBoard(boardId, (b) => ({ ...b, title: trimmed }));
+      setRenamingBoardId(null);
+      showToast(`Доска переименована: «${trimmed}»`);
+    },
+    [showToast, updateBoard]
+  );
+
+  const handleDuplicateBoard = useCallback(
+    (source: StudyBoard) => {
+      const clonedElements = source.elements.map((el) => ({
+        ...el,
+        id: createId('b-copy'),
+      }));
+      const created = createBoard(
+        `${source.title} (копия)`,
+        source.background,
+        source.subjectId
+      );
+      updateBoard(created.id, (b) => ({
+        ...b,
+        snapToGrid: source.snapToGrid,
+        viewport: { ...source.viewport },
+        elements: clonedElements,
+      }));
+      showToast(`Создана копия: «${created.title}»`);
+    },
+    [createBoard, showToast, updateBoard]
+  );
+
   const commitInlineEditing = useCallback(() => {
     const editing = editingInlineRef.current;
     if (!editing || !activeBoard) {
@@ -871,6 +938,8 @@ export const BoardView: React.FC = () => {
       commitInlineEditing();
     }
     setShape3DPopoverOpen(false);
+    setBoardManagerOpen(false);
+    setRenamingBoardId(null);
 
     const canvas = sceneCanvasRef.current;
     if (canvas && typeof canvas.setPointerCapture === 'function') {
@@ -1818,6 +1887,24 @@ export const BoardView: React.FC = () => {
         className="pointer-events-none absolute inset-0 w-full h-full block"
       />
 
+      {/* Empty Board Subtle Hint */}
+      {effectiveElements.length === 0 && !editingInline && !boardManagerOpen && (
+        <div
+          data-testid="board-empty-hint"
+          className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center px-6"
+        >
+          <div className="board-animate-fade glass-panel px-6 py-5 max-w-md text-center space-y-2">
+            <div className="flex items-center justify-center gap-2 text-sm font-semibold">
+              <Sparkles className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
+              <span>Чистый холст готов к работе</span>
+            </div>
+            <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-secondary)' }}>
+              Выберите перо, 3D-фигуру или стикер на панели слева, либо перетащите сюда PDF, изображение или конспект (.md / .txt).
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Inline Double-Click Text Editor Overlay */}
       {editingInline && inlineEditorStyle && (
         <textarea
@@ -1842,14 +1929,29 @@ export const BoardView: React.FC = () => {
       <div className="pointer-events-none absolute top-3 left-3 right-3 z-20 flex flex-col items-center gap-2">
         {/* Top Floating Pill Bar */}
         <div className="pointer-events-auto glass-panel-elevated w-full max-w-[1120px] px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-          {/* Board Switcher + New Board */}
+          {/* Board Manager + Switcher + New Board */}
           <div className="flex items-center gap-1.5">
+            <GlassButton
+              type="button"
+              size="sm"
+              variant={boardManagerOpen ? 'primary' : 'subtle'}
+              data-testid="board-manager-btn"
+              onClick={() => {
+                setBoardManagerOpen((prev) => !prev);
+                setRenamingBoardId(null);
+              }}
+              title="Открыть список и управление досками"
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span className="tabular-nums">Доски ({state.boards.length})</span>
+            </GlassButton>
+
             <select
               data-testid="board-switcher"
               aria-label="Выбор доски"
               value={activeBoard.id}
               onChange={(e) => setActiveBoard(e.target.value)}
-              className="glass-input text-xs font-medium px-2.5 py-1.5 max-w-[190px] cursor-pointer"
+              className="glass-input text-xs font-medium px-2.5 py-1.5 max-w-[175px] cursor-pointer"
             >
               {state.boards.map((b) => (
                 <option key={b.id} value={b.id}>
@@ -2000,9 +2102,210 @@ export const BoardView: React.FC = () => {
           </div>
         </div>
 
+        {/* Board Gallery / Manager Popover Panel */}
+        {boardManagerOpen && (
+          <div
+            data-testid="board-manager-panel"
+            className="pointer-events-auto board-animate-pop glass-panel-elevated w-full max-w-[760px] p-4 space-y-3"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Layers className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
+                <span className="text-sm font-semibold">Мои доски ({state.boards.length})</span>
+                <span className="text-xs hidden sm:inline" style={{ color: 'var(--ink-muted)' }}>
+                  · Нажмите на доску, чтобы переключиться
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <GlassButton
+                  type="button"
+                  size="sm"
+                  variant="primary"
+                  data-testid="board-manager-create-btn"
+                  onClick={() => {
+                    setBoardManagerOpen(false);
+                    setNewBoardTitle('');
+                    setNewBoardBg(activeBoard.background);
+                    setNewBoardModalOpen(true);
+                  }}
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Создать новую</span>
+                </GlassButton>
+                <button
+                  type="button"
+                  aria-label="Закрыть панель досок"
+                  onClick={() => {
+                    setBoardManagerOpen(false);
+                    setRenamingBoardId(null);
+                  }}
+                  className="p-1.5 rounded-full hover:opacity-80 cursor-pointer"
+                  style={{
+                    backgroundColor: 'var(--glass-surface-subtle)',
+                    color: 'var(--ink-secondary)',
+                  }}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[340px] overflow-y-auto pr-1">
+              {state.boards.map((b) => {
+                const isCurrent = b.id === activeBoard.id;
+                const isRenaming = renamingBoardId === b.id;
+
+                return (
+                  <div
+                    key={b.id}
+                    data-testid={`board-manager-item-${b.id}`}
+                    onClick={() => {
+                      if (isRenaming) return;
+                      setActiveBoard(b.id);
+                      setBoardManagerOpen(false);
+                    }}
+                    className="group rounded-[16px] p-3 transition-all cursor-pointer flex flex-col justify-between gap-2.5"
+                    style={{
+                      backgroundColor: isCurrent
+                        ? 'var(--accent-soft)'
+                        : 'var(--glass-surface-subtle)',
+                      border: `1px solid ${
+                        isCurrent ? 'var(--accent-primary)' : 'var(--glass-border)'
+                      }`,
+                    }}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      {isRenaming ? (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            handleRenameBoard(b.id, renameDraft);
+                          }}
+                          onClick={(e) => e.stopPropagation()}
+                          className="flex-1 flex items-center gap-1.5"
+                        >
+                          <input
+                            type="text"
+                            autoFocus
+                            data-testid={`board-manager-rename-input-${b.id}`}
+                            value={renameDraft}
+                            onChange={(e) => setRenameDraft(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Escape') {
+                                e.stopPropagation();
+                                setRenamingBoardId(null);
+                              }
+                            }}
+                            className="glass-input flex-1 px-2.5 py-1 text-xs font-medium"
+                          />
+                          <button
+                            type="submit"
+                            aria-label="Сохранить название"
+                            className="p-1.5 rounded-[10px] cursor-pointer"
+                            style={{
+                              backgroundColor: 'var(--accent-primary)',
+                              color: 'var(--accent-primary-ink)',
+                            }}
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                          </button>
+                        </form>
+                      ) : (
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-sm font-semibold truncate">{b.title}</span>
+                            {isCurrent && (
+                              <span
+                                className="text-[10px] px-2 py-0.5 rounded-full font-medium shrink-0"
+                                style={{
+                                  backgroundColor: 'var(--accent-primary)',
+                                  color: 'var(--accent-primary-ink)',
+                                }}
+                              >
+                                Активна
+                              </span>
+                            )}
+                          </div>
+                          <div
+                            className="flex flex-wrap items-center gap-2 mt-1 text-[11px]"
+                            style={{ color: 'var(--ink-secondary)' }}
+                          >
+                            <span>{BACKGROUND_LABELS[b.background]}</span>
+                            <span>·</span>
+                            <span className="tabular-nums">{b.elements.length} элем.</span>
+                            <span>·</span>
+                            <span>{formatBoardUpdatedAt(b.updatedAt)}</span>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {!isRenaming && (
+                      <div
+                        className="flex items-center justify-end gap-1 pt-1 border-t"
+                        style={{ borderColor: 'var(--glass-border)' }}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          data-testid={`board-manager-rename-${b.id}`}
+                          onClick={() => {
+                            setRenamingBoardId(b.id);
+                            setRenameDraft(b.title);
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-[9px] text-[11px] font-medium hover:opacity-85 cursor-pointer"
+                          style={{
+                            backgroundColor: 'var(--glass-surface)',
+                            color: 'var(--ink-secondary)',
+                          }}
+                        >
+                          <Pencil className="w-3 h-3" />
+                          <span>Переименовать</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          data-testid={`board-manager-duplicate-${b.id}`}
+                          onClick={() => handleDuplicateBoard(b)}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-[9px] text-[11px] font-medium hover:opacity-85 cursor-pointer"
+                          style={{
+                            backgroundColor: 'var(--glass-surface)',
+                            color: 'var(--ink-secondary)',
+                          }}
+                        >
+                          <Copy className="w-3 h-3" />
+                          <span>Дублировать</span>
+                        </button>
+
+                        {state.boards.length > 1 && (
+                          <button
+                            type="button"
+                            data-testid={`board-manager-delete-${b.id}`}
+                            onClick={() => deleteBoard(b.id)}
+                            title="Удалить доску"
+                            aria-label={`Удалить доску ${b.title}`}
+                            className="p-1.5 rounded-[9px] hover:opacity-85 cursor-pointer"
+                            style={{
+                              backgroundColor: 'var(--semantic-danger-soft)',
+                              color: 'var(--semantic-danger)',
+                            }}
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* Contextual Floating Style Bar */}
         {showContextualBar && (
-          <div className="pointer-events-auto glass-panel px-3 py-1.5 flex flex-wrap items-center gap-2 text-xs">
+          <div className="pointer-events-auto board-animate-pop glass-panel px-3 py-1.5 flex flex-wrap items-center gap-2 text-xs">
             {/* Ink Colors */}
             <div className="flex items-center gap-1">
               {INK_SWATCHES.map((sw) => {
@@ -2271,6 +2574,8 @@ export const BoardView: React.FC = () => {
                     } else {
                       setActiveTool(tool.id);
                       setShape3DPopoverOpen(false);
+    setBoardManagerOpen(false);
+    setRenamingBoardId(null);
                     }
                   }}
                   className="w-9 h-9 rounded-[12px] flex items-center justify-center transition-all cursor-pointer relative"
@@ -2296,7 +2601,7 @@ export const BoardView: React.FC = () => {
 
         {/* 3D Shape Picker Popover */}
         {shape3DPopoverOpen && (
-          <div className="glass-panel-elevated p-3 w-[236px] space-y-3">
+          <div className="board-animate-pop glass-panel-elevated p-3 w-[236px] space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold flex items-center gap-1.5">
                 <Shapes className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
@@ -2402,7 +2707,7 @@ export const BoardView: React.FC = () => {
       {/* Bottom-Right Zoom Pill & Minimap */}
       <div className="absolute bottom-3 right-3 z-20 flex flex-col items-end gap-2">
         {minimapOpen && (
-          <div className="glass-panel-elevated p-2">
+          <div className="board-animate-pop glass-panel-elevated p-2">
             <canvas
               ref={minimapCanvasRef}
               width={184}
@@ -2549,6 +2854,7 @@ export const BoardView: React.FC = () => {
             <input
               type="text"
               autoFocus
+              data-testid="board-new-title-input"
               value={newBoardTitle}
               onChange={(e) => setNewBoardTitle(e.target.value)}
               placeholder="Например: Стереометрия · Подготовка к зачёту"
@@ -2591,7 +2897,7 @@ export const BoardView: React.FC = () => {
             <GlassButton type="button" variant="ghost" onClick={() => setNewBoardModalOpen(false)}>
               Отмена
             </GlassButton>
-            <GlassButton type="submit" variant="primary">
+            <GlassButton type="submit" variant="primary" data-testid="board-new-submit-btn">
               Создать доску
             </GlassButton>
           </div>

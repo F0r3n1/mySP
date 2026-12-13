@@ -14,6 +14,43 @@ function addDays(base: Date, days: number): Date {
 }
 
 export function createSeedWorkspaceState(): StudyWorkspaceState {
+  const nowIso = new Date().toISOString();
+
+  return {
+    version: 1,
+    settings: {
+      theme: 'light',
+      pomodoroMinutes: 25,
+      shortBreakMinutes: 5,
+      longBreakMinutes: 15,
+      soundEnabled: true,
+      ambientTrack: 'none',
+      ambientVolume: 0.35,
+    },
+    subjects: [],
+    tasks: [],
+    events: [],
+    focusSessions: [],
+    decks: [],
+    cards: [],
+    notes: [],
+    boards: [
+      {
+        id: 'board-main',
+        title: 'Основная доска',
+        background: 'dots',
+        snapToGrid: false,
+        viewport: { x: 0, y: 0, zoom: 1 },
+        elements: [],
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+    ],
+    activeBoardId: 'board-main',
+  };
+}
+
+export function createDemoWorkspaceState(): StudyWorkspaceState {
   const now = new Date();
   const todayStr = formatYMD(now);
   const tomorrowStr = formatYMD(addDays(now, 1));

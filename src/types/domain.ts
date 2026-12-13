@@ -324,6 +324,8 @@ export interface ElectronBridgeAPI {
   savePngDialog: (defaultName: string, dataUrl: string) => Promise<boolean>;
   setThemeOverlay: (theme: ThemeMode) => Promise<void>;
   notify: (title: string, body: string) => Promise<void>;
+  getUserDataPath?: () => Promise<string>;
+  openUserDataFolder?: () => Promise<void>;
 }
 
 declare global {
