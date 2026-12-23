@@ -269,4 +269,61 @@ describe('BoardView & fileImporter', () => {
       spyCtx.mockRestore();
     }
   });
+
+  it('supports Ctrl+Z undo and Ctrl+Shift+Z redo (including Russian layout and unmodified inline sticky)', async () => {
+    const mockCtx = createMockCanvasContext();
+    const spyCtx = vi
+      .spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockReturnValue(mockCtx);
+
+    try {
+      render(
+        <WorkspaceProvider>
+          <div style={{ width: 1200, height: 800 }}>
+            <BoardView />
+          </div>
+        </WorkspaceProvider>
+      );
+
+      const switcher = screen.getByTestId('board-switcher') as HTMLSelectElement;
+      const initialOptionText = switcher.selectedOptions[0].textContent ?? '';
+
+      // Place a sticky note (which opens unmodified inline textarea)
+      fireEvent.click(screen.getByTestId('board-tool-sticky'));
+      fireEvent.pointerDown(screen.getByTestId('board-canvas'), {
+        button: 0,
+        clientX: 300,
+        clientY: 250,
+      });
+      fireEvent.pointerUp(screen.getByTestId('board-canvas'));
+
+      await waitFor(() => {
+        expect(switcher.selectedOptions[0].textContent).not.toBe(initialOptionText);
+      });
+      const afterAddText = switcher.selectedOptions[0].textContent ?? '';
+
+      // Ctrl+Z on the active unmodified inline textarea should undo placing the sticky
+      const textarea = document.querySelector('textarea') as HTMLTextAreaElement;
+      expect(textarea).toBeTruthy();
+      fireEvent.keyDown(textarea, { key: 'z', code: 'KeyZ', ctrlKey: true });
+
+      await waitFor(() => {
+        expect(switcher.selectedOptions[0].textContent).toBe(initialOptionText);
+      });
+
+      // Ctrl+Shift+Z on window should redo
+      fireEvent.keyDown(window, { key: 'Z', code: 'KeyZ', ctrlKey: true, shiftKey: true });
+      await waitFor(() => {
+        expect(switcher.selectedOptions[0].textContent).toBe(afterAddText);
+      });
+
+      // Russian layout Ctrl+я should also undo
+      fireEvent.keyDown(window, { key: 'я', code: 'KeyZ', ctrlKey: true });
+      await waitFor(() => {
+        expect(switcher.selectedOptions[0].textContent).toBe(initialOptionText);
+      });
+    } finally {
+      spyCtx.mockRestore();
+    }
+  });
 });

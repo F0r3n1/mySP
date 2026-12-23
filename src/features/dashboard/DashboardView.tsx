@@ -141,11 +141,19 @@ export const DashboardView: React.FC = () => {
     const ctx = gsap.context(() => {
       gsap.fromTo(
         items,
-        { opacity: 0.25, y: 12 },
+        {
+          opacity: 0,
+          y: 20,
+          scale: 0.965,
+          rotateX: 4,
+          transformPerspective: 1000,
+        },
         {
           opacity: 1,
           y: 0,
-          duration: 0.44,
+          scale: 1,
+          rotateX: 0,
+          duration: 0.48,
           stagger: 0.08,
           ease: 'power3.out',
           clearProps: 'transform,opacity',
@@ -321,9 +329,9 @@ export const DashboardView: React.FC = () => {
   };
 
   return (
-    <div ref={rootRef} data-testid="dashboard-view" className="space-y-4 pb-6">
+    <div ref={rootRef} data-testid="dashboard-view" className="perspective-1200 space-y-4 pb-6">
       {/* Editorial Liquid Glass Header */}
-      <GlassCard elevated className="dashboard-bento-item p-6 sm:p-7">
+      <GlassCard elevated refract specular className="dashboard-bento-item p-6 sm:p-7">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
           <div className="space-y-2 max-w-2xl">
             <div className="flex flex-wrap items-center gap-2 text-xs font-medium" style={{ color: 'var(--ink-secondary)' }}>
@@ -577,7 +585,7 @@ export const DashboardView: React.FC = () => {
                     key={item.id}
                     type="button"
                     onClick={() => setActiveTab('calendar')}
-                    className="w-full text-left p-3.5 rounded-[16px] glass-interactive transition-all flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 cursor-pointer"
+                    className="w-full text-left p-3.5 rounded-[16px] glass-specular-rim glass-interactive transition-all flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 cursor-pointer"
                     style={{
                       backgroundColor: 'var(--glass-surface-subtle)',
                       border: '1px solid var(--glass-border)',
@@ -722,7 +730,7 @@ export const DashboardView: React.FC = () => {
                 return (
                   <div
                     key={task.id}
-                    className="p-3.5 rounded-[16px] flex items-start gap-3 transition-all"
+                    className="p-3.5 rounded-[16px] glass-specular-rim flex items-start gap-3 transition-all"
                     style={{
                       backgroundColor: 'var(--glass-surface-subtle)',
                       border: '1px solid var(--glass-border)',
@@ -888,7 +896,7 @@ export const DashboardView: React.FC = () => {
                     type="button"
                     data-testid={`dashboard-board-${board.id}`}
                     onClick={() => handleOpenBoard(board.id)}
-                    className="p-4 rounded-[18px] text-left glass-interactive transition-all flex flex-col justify-between gap-3 cursor-pointer"
+                    className="p-4 rounded-[18px] text-left glass-specular-rim glass-interactive transition-all flex flex-col justify-between gap-3 cursor-pointer"
                     style={{
                       backgroundColor: 'var(--glass-surface-subtle)',
                       border: `1px solid ${isActive ? 'var(--accent-primary)' : 'var(--glass-border)'}`,
@@ -1009,7 +1017,7 @@ export const DashboardView: React.FC = () => {
                     key={note.id}
                     type="button"
                     onClick={() => handleOpenNote(note.id)}
-                    className="w-full p-4 rounded-[18px] text-left glass-interactive transition-all flex flex-col justify-between gap-2.5 cursor-pointer"
+                    className="w-full p-4 rounded-[18px] text-left glass-specular-rim glass-interactive transition-all flex flex-col justify-between gap-2.5 cursor-pointer"
                     style={{
                       backgroundColor: 'var(--glass-surface-subtle)',
                       border: '1px solid var(--glass-border)',

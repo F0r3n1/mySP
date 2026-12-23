@@ -2,11 +2,9 @@
   0%,
   100% {
     transform: scale(1);
-    filter: drop-shadow(0 0 6px var(--accent-ring));
   }
   50% {
     transform: scale(1.016);
-    filter: drop-shadow(0 0 18px var(--accent-ring));
   }
 }
 
@@ -24,12 +22,12 @@
 
 @keyframes focusCardEnter {
   from {
-    opacity: 0.35;
-    transform: translateY(8px);
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.98);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 

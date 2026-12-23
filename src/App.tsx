@@ -18,7 +18,8 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { GlassButton, GlassModal } from './components/GlassUI';
+import { GlassButton, GlassModal, usePointerSpecular } from './components/GlassUI';
+import { LiquidGlassDefs } from './components/LiquidGlassDefs';
 import { useWorkspace, useWorkspaceSaveMeta } from './context/WorkspaceContext';
 import { AnkiView } from './features/anki';
 import { BoardView } from './features/board';
@@ -76,6 +77,9 @@ const AmbientBackgroundOrbs: React.FC = () => (
     <div className="liquid-orb liquid-orb-2" />
     <div className="liquid-orb liquid-orb-3" />
     <div className="liquid-orb liquid-orb-4" />
+    <div className="liquid-caustic-ribbon" />
+    <div className="liquid-caustic-ring liquid-caustic-ring-1" />
+    <div className="liquid-caustic-ring liquid-caustic-ring-2" />
   </div>
 );
 
@@ -137,15 +141,14 @@ export default function App() {
   const contentRef = useRef<HTMLDivElement>(null);
   const sidebarRef = useRef<HTMLElement>(null);
   const navRef = useRef<HTMLElement>(null);
+  const navPillRef = useRef<HTMLDivElement>(null);
   const navItemRefs = useRef<Partial<Record<TabId, HTMLButtonElement | null>>>({});
+  const prevPillYRef = useRef<number | null>(null);
   const sidebarAnimatedRef = useRef(false);
   const backupInputRef = useRef<HTMLInputElement>(null);
 
-  const [pillStyle, setPillStyle] = useState<{ y: number; height: number; ready: boolean }>({
-    y: 0,
-    height: 0,
-    ready: false,
-  });
+  const [pillReady, setPillReady] = useState(false);
+  const { onPointerMove: handleSidebarSpecular } = usePointerSpecular(true);
 
   const dueCardsCount = useMemo(() => {
     const now = Date.now();
@@ -157,24 +160,73 @@ export default function App() {
     [state.tasks]
   );
 
-  // Measure and animate the sliding liquid glass pill behind the active sidebar item
+  // Measure and animate the iPhone-style hopping liquid glass pill behind the active sidebar item
   useLayoutEffect(() => {
     if (!isReady) return;
-    const updatePill = () => {
+    const syncPill = (animate: boolean) => {
       const btn = navItemRefs.current[activeTab];
-      if (!btn) return;
-      const height = btn.offsetHeight;
-      setPillStyle({
-        y: btn.offsetTop,
-        height,
-        ready: height > 0,
-      });
+      const pill = navPillRef.current;
+      if (!btn || !pill) return;
+
+      const targetY = btn.offsetTop;
+      const targetHeight = btn.offsetHeight;
+      if (targetHeight <= 0) {
+        setPillReady(false);
+        return;
+      }
+
+      setPillReady(true);
+      const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      if (!animate || prevPillYRef.current === null || prefersReduced) {
+        gsap.set(pill, { y: targetY, height: targetHeight, scaleX: 1, scaleY: 1, opacity: 1 });
+        prevPillYRef.current = targetY;
+        return;
+      }
+
+      const prevY = prevPillYRef.current;
+      prevPillYRef.current = targetY;
+      if (Math.abs(prevY - targetY) < 1) {
+        gsap.set(pill, { y: targetY, height: targetHeight, opacity: 1 });
+        return;
+      }
+
+      gsap.killTweensOf(pill);
+      gsap.set(pill, { willChange: 'transform, height' });
+      gsap
+        .timeline({
+          onComplete: () => {
+            gsap.set(pill, { clearProps: 'willChange' });
+          },
+        })
+        .to(pill, {
+          y: targetY,
+          height: targetHeight,
+          duration: 0.46,
+          ease: 'back.out(1.6)',
+          opacity: 1,
+        })
+        .fromTo(
+          pill,
+          { scaleX: 0.94, scaleY: 1.12 },
+          { scaleX: 1, scaleY: 1, duration: 0.48, ease: 'elastic.out(1, 0.62)' },
+          0
+        );
+
+      const iconEl = btn.querySelector('[data-nav-icon]');
+      if (iconEl) {
+        gsap.fromTo(
+          iconEl,
+          { scale: 0.84 },
+          { scale: 1, duration: 0.42, ease: 'back.out(2.2)', clearProps: 'transform' }
+        );
+      }
     };
 
-    updatePill();
+    syncPill(true);
     const navEl = navRef.current;
     if (!navEl || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(updatePill);
+    const observer = new ResizeObserver(() => syncPill(false));
     observer.observe(navEl);
     return () => observer.disconnect();
   }, [activeTab, isReady, dueCardsCount, openTasksCount]);
@@ -194,8 +246,8 @@ export default function App() {
       {
         opacity: 1,
         x: 0,
-        duration: 0.34,
-        stagger: 0.04,
+        duration: 0.28,
+        stagger: 0.025,
         ease: 'power3.out',
         clearProps: 'transform,opacity',
       }
@@ -209,8 +261,15 @@ export default function App() {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     gsap.fromTo(
       el,
-      { opacity: 0.25, y: 10 },
-      { opacity: 1, y: 0, duration: 0.28, ease: 'power3.out', clearProps: 'transform' }
+      { opacity: 0.15, y: 14, scale: 0.986, willChange: 'transform, opacity' },
+      {
+        opacity: 1,
+        y: 0,
+        scale: 1,
+        duration: 0.34,
+        ease: 'power3.out',
+        clearProps: 'transform,opacity,willChange',
+      }
     );
   }, [activeTab]);
 
@@ -291,9 +350,10 @@ export default function App() {
   if (!isReady) {
     return (
       <div className="liquid-backdrop h-full w-full flex items-center justify-center">
+        <LiquidGlassDefs />
         <AmbientBackgroundOrbs />
         <div
-          className="relative z-10 glass-panel px-8 py-6 text-sm"
+          className="relative z-10 glass-panel-elevated glass-refract px-8 py-6 text-sm"
           style={{ color: 'var(--ink-secondary)' }}
         >
           Загрузка рабочего пространства…
@@ -307,11 +367,15 @@ export default function App() {
 
   return (
     <div className="liquid-backdrop h-full w-full flex flex-col overflow-hidden select-none">
+      <LiquidGlassDefs />
       <AmbientBackgroundOrbs />
 
       {/* Subtle Desktop Drag Header */}
       <header className="relative z-10 app-drag-region h-9 shrink-0 flex items-center justify-between px-4 pr-36">
-        <div className="flex items-center gap-2 text-xs font-medium" style={{ color: 'var(--ink-secondary)' }}>
+        <div
+          className="glass-panel-subtle glass-specular-rim inline-flex items-center gap-2 text-xs font-medium px-3 py-1 rounded-full"
+          style={{ color: 'var(--ink-secondary)' }}
+        >
           <span
             className="w-2 h-2 rounded-full"
             style={{ backgroundColor: 'var(--accent-primary)' }}
@@ -324,12 +388,8 @@ export default function App() {
         </div>
         <div className="app-no-drag flex items-center gap-2">
           <span
-            className="hidden sm:inline-flex text-[11px] px-2.5 py-0.5 rounded-full"
-            style={{
-              backgroundColor: 'var(--glass-surface-subtle)',
-              color: 'var(--ink-muted)',
-              border: '1px solid var(--glass-border)',
-            }}
+            className="hidden sm:inline-flex glass-panel-subtle glass-specular-rim text-[11px] px-2.5 py-0.5 rounded-full"
+            style={{ color: 'var(--ink-secondary)' }}
           >
             {themeLabel}
           </span>
@@ -342,7 +402,8 @@ export default function App() {
         <aside
           ref={sidebarRef}
           aria-label="Основная навигация"
-          className="glass-panel w-[250px] shrink-0 flex flex-col justify-between p-3.5"
+          onPointerMove={handleSidebarSpecular}
+          className="glass-panel-elevated glass-refract-dock glass-specular-track w-[250px] shrink-0 flex flex-col justify-between p-3.5"
         >
           <div className="space-y-4">
             {/* Brand Card */}
@@ -368,12 +429,11 @@ export default function App() {
             {/* Nav Items with Sliding Liquid Glass Pill */}
             <nav ref={navRef} className="relative space-y-1">
               <div
+                ref={navPillRef}
                 aria-hidden="true"
                 className="glass-nav-pill"
                 style={{
-                  transform: `translate3d(0, ${pillStyle.y}px, 0)`,
-                  height: `${pillStyle.height}px`,
-                  opacity: pillStyle.ready ? 1 : 0,
+                  opacity: pillReady ? 1 : 0,
                 }}
               />
 
@@ -400,7 +460,7 @@ export default function App() {
                     aria-current={active ? 'page' : undefined}
                     className="glass-nav-item w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-[14px] text-[13px] font-medium cursor-pointer"
                     style={
-                      active && !pillStyle.ready
+                      active && !pillReady
                         ? {
                             backgroundColor: 'var(--glass-surface-strong)',
                             color: 'var(--ink-primary)',
@@ -416,6 +476,7 @@ export default function App() {
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
                       <span
+                        data-nav-icon
                         className="w-7 h-7 rounded-[10px] flex items-center justify-center shrink-0 transition-all duration-200"
                         style={{
                           backgroundColor: active ? 'var(--accent-soft)' : 'transparent',
@@ -652,13 +713,7 @@ export default function App() {
           </div>
 
           {/* User Data Storage Transparency & Backup */}
-          <div
-            className="p-4 rounded-[18px] space-y-3.5"
-            style={{
-              backgroundColor: 'var(--glass-surface-subtle)',
-              border: '1px solid var(--glass-border)',
-            }}
-          >
+          <div className="glass-panel-subtle p-4 rounded-[18px] space-y-3.5">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-semibold">Хранение и резервная копия</h3>
               {settingsOpen && <AutoSaveBadge />}

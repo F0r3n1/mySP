@@ -540,6 +540,8 @@ export const AnkiView: React.FC = () => {
       {state.decks.length === 0 ? (
         <GlassCard
           elevated
+          refract
+          specular
           data-testid="anki-empty-state"
           className="anki-stagger-item p-10 sm:p-14 text-center space-y-5 max-w-2xl mx-auto"
         >
@@ -963,7 +965,7 @@ export const AnkiView: React.FC = () => {
                                 type="button"
                                 data-testid={opt.testId}
                                 onClick={() => handleRateCard(opt.rating)}
-                                className="p-3 rounded-[16px] text-left transition-all duration-150 hover:opacity-90 active:scale-[0.98] cursor-pointer"
+                                className="p-3 rounded-[16px] text-left glass-specular-rim glass-interactive transition-all duration-150 cursor-pointer"
                                 style={{
                                   backgroundColor: opt.bg,
                                   color: opt.color,
@@ -990,7 +992,7 @@ export const AnkiView: React.FC = () => {
                     </div>
                   ) : (
                     /* Session Completed Screen */
-                    <GlassCard elevated className="p-8 sm:p-10 text-center space-y-4 max-w-xl mx-auto">
+                    <GlassCard elevated refract specular className="p-8 sm:p-10 text-center space-y-4 max-w-xl mx-auto">
                       <div
                         className="w-12 h-12 rounded-full mx-auto flex items-center justify-center"
                         style={{

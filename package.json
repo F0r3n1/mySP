@@ -33,7 +33,11 @@
         "portable",
         "dir"
       ],
+      "executableName": "AtelierStudy",
       "signAndEditExecutable": false
+    },
+    "portable": {
+      "artifactName": "AtelierStudy.${ext}"
     }
   },
   "dependencies": {

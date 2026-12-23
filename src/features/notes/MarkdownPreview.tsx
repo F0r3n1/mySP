@@ -214,26 +214,38 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
             return (
               <ul key={key} className="space-y-1.5 list-none pl-0 m-0">
                 {block.items.map((item, itemIdx) => (
-                  <li key={`${key}-chk-${itemIdx}`} className="flex items-start gap-2.5">
-                    <input
-                      type="checkbox"
-                      checked={item.checked}
-                      disabled={!onChangeMarkdown}
-                      onChange={() => {
-                        if (onChangeMarkdown) {
-                          onChangeMarkdown(toggleChecklistLine(markdown, item.lineIndex));
-                        }
-                      }}
-                      className="mt-1 rounded accent-[var(--accent-primary)] cursor-pointer disabled:cursor-default"
-                    />
-                    <span
-                      className={item.checked ? 'line-through' : ''}
-                      style={{
-                        color: item.checked ? 'var(--ink-muted)' : 'var(--ink-primary)',
-                      }}
+                  <li key={`${key}-chk-${itemIdx}`}>
+                    <label
+                      className={`flex items-start gap-2.5 ${
+                        onChangeMarkdown ? 'cursor-pointer' : 'cursor-default'
+                      }`}
                     >
-                      {renderInlineNodes(parseInlineTokens(item.text), `${key}-chk-${itemIdx}`)}
-                    </span>
+                      <input
+                        type="checkbox"
+                        checked={item.checked}
+                        disabled={!onChangeMarkdown}
+                        onChange={() => {
+                          if (onChangeMarkdown) {
+                            onChangeMarkdown(toggleChecklistLine(markdown, item.lineIndex));
+                          }
+                        }}
+                        className="w-4 h-4 shrink-0 mt-0.5 rounded-[5px] accent-[var(--accent-primary)] cursor-pointer disabled:cursor-default"
+                      />
+                      <span
+                        className={item.checked ? 'line-through' : ''}
+                        style={{
+                          color: item.checked ? 'var(--ink-muted)' : 'var(--ink-primary)',
+                        }}
+                      >
+                        {item.text ? (
+                          renderInlineNodes(parseInlineTokens(item.text), `${key}-chk-${itemIdx}`)
+                        ) : (
+                          <span className="italic" style={{ color: 'var(--ink-muted)' }}>
+                            Пункт списка…
+                          </span>
+                        )}
+                      </span>
+                    </label>
                   </li>
                 ))}
               </ul>

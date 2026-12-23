@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Notification, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, shell } from 'electron';
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import type { StudyWorkspaceState, ThemeMode } from '../src/types/domain';
@@ -47,6 +47,8 @@ function createWindow() {
     },
   });
 
+  mainWindow.setMenuBarVisibility(false);
+
   if (isDev && process.env.VITE_DEV_SERVER_URL) {
     mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL);
   } else if (!app.isPackaged && !existsSync(join(__dirname, '../dist/index.html'))) {
@@ -57,6 +59,8 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  Menu.setApplicationMenu(null);
+
   ipcMain.handle('workspace:load', () => {
     const { workspaceFile } = getDataPaths();
     if (!existsSync(workspaceFile)) return null;

@@ -14,7 +14,7 @@ import {
   VolumeX,
   Waves,
 } from 'lucide-react';
-import { GlassButton, GlassCard, SubjectPill } from '../../components/GlassUI';
+import { GlassButton, GlassCard, GlassSegmentedTabs, SubjectPill } from '../../components/GlassUI';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import type { AmbientTrack, FocusMode, FocusSession } from '../../types/domain';
 import { ambientAudio } from './ambientAudio';
@@ -301,10 +301,8 @@ export const FocusView: React.FC = () => {
           </p>
         </div>
         <div
-          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs"
+          className="glass-refract-pill inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs"
           style={{
-            backgroundColor: 'var(--glass-surface-subtle)',
-            border: '1px solid var(--glass-border)',
             color: 'var(--ink-secondary)',
           }}
         >
@@ -319,44 +317,17 @@ export const FocusView: React.FC = () => {
       {/* Main Bento Grid */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
         {/* Primary Timer Card */}
-        <GlassCard elevated className="focus-card-enter xl:col-span-7 p-5 sm:p-6 flex flex-col items-center">
+        <GlassCard elevated refract specular className="focus-card-enter xl:col-span-7 p-5 sm:p-6 flex flex-col items-center">
           {/* Mode Switcher */}
-          <div
-            className="w-full grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1.5 rounded-[18px]"
-            style={{
-              backgroundColor: 'var(--glass-surface-subtle)',
-              border: '1px solid var(--glass-border)',
-            }}
-          >
-            {MODE_ORDER.map((m) => {
-              const active = mode === m;
-              return (
-                <button
-                  key={m}
-                  type="button"
-                  data-testid={`focus-mode-${m}`}
-                  onClick={() => handleSelectMode(m)}
-                  className="px-3 py-2 rounded-[13px] text-xs font-medium transition-all duration-200 cursor-pointer truncate"
-                  style={
-                    active
-                      ? {
-                          backgroundColor: 'var(--glass-surface-strong)',
-                          color: 'var(--ink-primary)',
-                          border: '1px solid var(--glass-border-strong)',
-                          boxShadow: '0 4px 12px -4px rgba(0,0,0,0.08)',
-                        }
-                      : {
-                          backgroundColor: 'transparent',
-                          color: 'var(--ink-secondary)',
-                          border: '1px solid transparent',
-                        }
-                  }
-                >
-                  {FOCUS_MODE_META[m].shortLabel}
-                </button>
-              );
-            })}
-          </div>
+          <GlassSegmentedTabs
+            value={mode}
+            onChange={handleSelectMode}
+            options={MODE_ORDER.map((m) => ({
+              id: m,
+              label: FOCUS_MODE_META[m].shortLabel,
+              testId: `focus-mode-${m}`,
+            }))}
+          />
 
           <p className="text-xs mt-3 text-center" style={{ color: 'var(--ink-secondary)' }}>
             {modeMeta.description}
@@ -618,7 +589,7 @@ export const FocusView: React.FC = () => {
                     type="button"
                     data-testid={`focus-ambient-${track.id}`}
                     onClick={() => updateSettings({ ambientTrack: track.id })}
-                    className="p-2.5 rounded-[14px] text-left transition-all cursor-pointer"
+                    className="p-2.5 rounded-[14px] text-left glass-specular-rim glass-interactive transition-all cursor-pointer"
                     style={{
                       backgroundColor: active
                         ? 'var(--accent-soft)'
@@ -814,7 +785,7 @@ export const FocusView: React.FC = () => {
                   return (
                     <div
                       key={session.id}
-                      className="px-3 py-2.5 rounded-[14px] flex items-start justify-between gap-2.5"
+                      className="px-3 py-2.5 rounded-[14px] glass-specular-rim flex items-start justify-between gap-2.5"
                       style={{
                         backgroundColor: 'var(--glass-surface-subtle)',
                         border: '1px solid var(--glass-border)',

@@ -14,7 +14,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { GlassButton, GlassCard, GlassModal, SubjectPill } from '../../components/GlassUI';
+import { GlassButton, GlassCard, GlassModal, GlassSegmentedTabs, SubjectPill } from '../../components/GlassUI';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import type {
   CalendarEvent,
@@ -446,45 +446,15 @@ export const CalendarView: React.FC = () => {
 
           <div className="flex flex-wrap items-center gap-2">
             {/* Mode Switcher */}
-            <div
-              className="inline-flex p-1 rounded-[14px]"
-              style={{
-                backgroundColor: 'var(--glass-surface-subtle)',
-                border: '1px solid var(--glass-border)',
-              }}
-            >
-              {(
-                [
-                  { id: 'month', label: 'Месяц', testId: 'calendar-mode-month' },
-                  { id: 'week', label: 'Неделя', testId: 'calendar-mode-week' },
-                  { id: 'day', label: 'День', testId: 'calendar-mode-day' },
-                ] as const
-              ).map((tab) => {
-                const active = mode === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    data-testid={tab.testId}
-                    onClick={() => setMode(tab.id)}
-                    className="px-3 py-1.5 rounded-[10px] text-xs font-medium transition-all cursor-pointer"
-                    style={
-                      active
-                        ? {
-                            backgroundColor: 'var(--glass-surface-strong)',
-                            color: 'var(--ink-primary)',
-                            boxShadow: 'var(--glass-specular)',
-                          }
-                        : {
-                            color: 'var(--ink-secondary)',
-                          }
-                    }
-                  >
-                    {tab.label}
-                  </button>
-                );
-              })}
-            </div>
+            <GlassSegmentedTabs
+              value={mode}
+              onChange={setMode}
+              options={[
+                { id: 'month', label: 'Месяц', testId: 'calendar-mode-month' },
+                { id: 'week', label: 'Неделя', testId: 'calendar-mode-week' },
+                { id: 'day', label: 'День', testId: 'calendar-mode-day' },
+              ]}
+            />
 
             <GlassButton
               variant="primary"
@@ -707,7 +677,7 @@ export const CalendarView: React.FC = () => {
                       openCreateModal(cell.dateKey);
                     }
                   }}
-                  className="group min-h-[116px] p-2 rounded-[16px] flex flex-col gap-1 transition-all cursor-pointer"
+                  className="group min-h-[116px] p-2 rounded-[16px] glass-specular-rim flex flex-col gap-1 transition-all cursor-pointer"
                   style={{
                     backgroundColor: cell.isToday
                       ? 'var(--accent-soft)'
@@ -791,7 +761,7 @@ export const CalendarView: React.FC = () => {
                     key={dateKey}
                     data-testid={`calendar-week-day-${dateKey}`}
                     onClick={() => openCreateModal(dateKey)}
-                    className="p-2 rounded-[14px] cursor-pointer transition-all hover:opacity-90"
+                    className="p-2 rounded-[14px] glass-specular-rim cursor-pointer transition-all hover:opacity-90"
                     style={{
                       backgroundColor: isDayToday ? 'var(--accent-soft)' : 'var(--glass-surface-subtle)',
                       border: `1px solid ${isDayToday ? 'var(--accent-primary)' : 'var(--glass-border)'}`,
@@ -896,7 +866,7 @@ export const CalendarView: React.FC = () => {
                             e.stopPropagation();
                             openEditModal(item.event);
                           }}
-                          className="absolute rounded-[11px] p-1.5 text-left overflow-hidden shadow-sm transition-all hover:z-10 hover:opacity-95 cursor-pointer"
+                          className="absolute rounded-[11px] p-1.5 text-left overflow-hidden glass-specular-rim shadow-sm transition-all hover:z-10 hover:opacity-95 cursor-pointer"
                           style={{
                             top: `${topPx + 2}px`,
                             height: `${Math.max(24, heightPx - 4)}px`,
@@ -1014,7 +984,7 @@ export const CalendarView: React.FC = () => {
                             e.stopPropagation();
                             openEditModal(item.event);
                           }}
-                          className="absolute rounded-[14px] p-2.5 text-left overflow-hidden transition-all hover:opacity-95 cursor-pointer flex flex-col justify-between"
+                          className="absolute rounded-[14px] p-2.5 text-left overflow-hidden glass-specular-rim transition-all hover:opacity-95 cursor-pointer flex flex-col justify-between"
                           style={{
                             top: `${topPx + 2}px`,
                             height: `${Math.max(34, heightPx - 4)}px`,

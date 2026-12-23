@@ -67,8 +67,8 @@ describe('markdownParser', () => {
     expect(html).toContain('&lt; &quot;z&quot;');
   });
 
-  it('parses and toggles checklists accurately', () => {
-    const md = '- [ ] Повторить формулу\n- [x] Сделать тест';
+  it('parses and toggles checklists accurately (including bare [ ] and [])', () => {
+    const md = '- [ ] Повторить формулу\n- [x] Сделать тест\n[ ] Без дефиса\n[] Пустой';
     const blocks = parseMarkdownBlocks(md);
     expect(blocks).toHaveLength(1);
     expect(blocks[0].type).toBe('checklist');
@@ -77,9 +77,14 @@ describe('markdownParser', () => {
     expect(html).toContain('data-checked="false"');
     expect(html).toContain('data-checked="true"');
     expect(html).toContain('Повторить формулу');
+    expect(html).toContain('Без дефиса');
+    expect(html).toContain('Пустой');
 
     const toggled = toggleChecklistLine(md, 0);
-    expect(toggled).toBe('- [x] Повторить формулу\n- [x] Сделать тест');
+    expect(toggled).toBe('- [x] Повторить формулу\n- [x] Сделать тест\n[ ] Без дефиса\n[] Пустой');
+
+    const toggledBare = toggleChecklistLine(md, 3);
+    expect(toggledBare).toBe('- [ ] Повторить формулу\n- [x] Сделать тест\n[ ] Без дефиса\n[x] Пустой');
   });
 
   it('parses formula blocks and keeps identifiers with underscores intact', () => {

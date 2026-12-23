@@ -22,7 +22,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { GlassButton, GlassCard, SubjectPill } from '../../components/GlassUI';
+import { GlassButton, GlassCard, GlassSegmentedTabs, SubjectPill } from '../../components/GlassUI';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import type { NoteTemplate, StudyNote } from '../../types/domain';
 import { MarkdownPreview } from './MarkdownPreview';
@@ -84,7 +84,7 @@ export const NotesView: React.FC = () => {
   const [selectedNoteId, setSelectedNoteId] = useState<string>(() => notes[0]?.id ?? '');
   const [searchQuery, setSearchQuery] = useState('');
   const [subjectFilter, setSubjectFilter] = useState<string>('all');
-  const [viewMode, setViewMode] = useState<EditorViewMode>('edit');
+  const [viewMode, setViewMode] = useState<EditorViewMode>('split');
   const [templateMenuOpen, setTemplateMenuOpen] = useState(false);
   const [tagDraft, setTagDraft] = useState('');
 
@@ -151,7 +151,7 @@ export const NotesView: React.FC = () => {
     });
     setSelectedNoteId(created.id);
     setTemplateMenuOpen(false);
-    setViewMode('edit');
+    setViewMode((prev) => (prev === 'preview' ? 'split' : prev));
   };
 
   const handleDeleteSelected = () => {
@@ -632,7 +632,7 @@ export const NotesView: React.FC = () => {
                     type="button"
                     data-testid={`notes-empty-create-${tpl}`}
                     onClick={() => handleCreateNote(tpl)}
-                    className="p-3.5 rounded-[16px] text-left glass-interactive transition-all cursor-pointer space-y-1"
+                    className="p-3.5 rounded-[16px] text-left glass-specular-rim glass-interactive transition-all cursor-pointer space-y-1"
                     style={{
                       backgroundColor: 'var(--glass-surface-subtle)',
                       border: '1px solid var(--glass-border)',
@@ -667,65 +667,31 @@ export const NotesView: React.FC = () => {
 
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   {/* Edit / Split / Preview Mode Switch */}
-                  <div
-                    className="inline-flex p-1 rounded-[13px]"
-                    style={{
-                      backgroundColor: 'var(--glass-surface-subtle)',
-                      border: '1px solid var(--glass-border)',
-                    }}
-                  >
-                    <button
-                      type="button"
-                      data-testid="notes-mode-edit"
-                      onClick={() => setViewMode('edit')}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[9px] text-xs font-medium transition-all cursor-pointer"
-                      style={
-                        viewMode === 'edit'
-                          ? {
-                              backgroundColor: 'var(--glass-surface-strong)',
-                              color: 'var(--ink-primary)',
-                            }
-                          : { color: 'var(--ink-secondary)' }
-                      }
-                    >
-                      <PenLine className="w-3.5 h-3.5" />
-                      Редактор
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="notes-mode-split"
-                      onClick={() => setViewMode('split')}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[9px] text-xs font-medium transition-all cursor-pointer"
-                      style={
-                        viewMode === 'split'
-                          ? {
-                              backgroundColor: 'var(--glass-surface-strong)',
-                              color: 'var(--ink-primary)',
-                            }
-                          : { color: 'var(--ink-secondary)' }
-                      }
-                    >
-                      <Columns2 className="w-3.5 h-3.5" />
-                      Сплит
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="notes-mode-preview"
-                      onClick={() => setViewMode('preview')}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[9px] text-xs font-medium transition-all cursor-pointer"
-                      style={
-                        viewMode === 'preview'
-                          ? {
-                              backgroundColor: 'var(--glass-surface-strong)',
-                              color: 'var(--ink-primary)',
-                            }
-                          : { color: 'var(--ink-secondary)' }
-                      }
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                      Просмотр
-                    </button>
-                  </div>
+                  <GlassSegmentedTabs
+                    size="sm"
+                    value={viewMode}
+                    onChange={setViewMode}
+                    options={[
+                      {
+                        id: 'edit',
+                        label: 'Редактор',
+                        icon: <PenLine className="w-3.5 h-3.5" />,
+                        testId: 'notes-mode-edit',
+                      },
+                      {
+                        id: 'split',
+                        label: 'Сплит',
+                        icon: <Columns2 className="w-3.5 h-3.5" />,
+                        testId: 'notes-mode-split',
+                      },
+                      {
+                        id: 'preview',
+                        label: 'Просмотр',
+                        icon: <Eye className="w-3.5 h-3.5" />,
+                        testId: 'notes-mode-preview',
+                      },
+                    ]}
+                  />
 
                   {/* Pin Toggle */}
                   <GlassButton
@@ -951,7 +917,7 @@ export const NotesView: React.FC = () => {
                     renderCornellPreview(selectedNote)
                   ) : (
                     <div
-                      className="p-4 sm:p-5 rounded-[18px]"
+                      className="p-4 sm:p-5 rounded-[18px] glass-specular-rim"
                       style={{
                         backgroundColor: 'var(--glass-surface-subtle)',
                         border: '1px solid var(--glass-border)',
@@ -1040,7 +1006,7 @@ export const NotesView: React.FC = () => {
 
                     {viewMode === 'split' && (
                       <div
-                        className="p-4 rounded-[18px] overflow-y-auto"
+                        className="p-4 rounded-[18px] glass-specular-rim overflow-y-auto"
                         style={{
                           backgroundColor: 'var(--glass-surface-subtle)',
                           border: '1px solid var(--glass-border)',
@@ -1063,13 +1029,43 @@ export const NotesView: React.FC = () => {
                       onChange={(e) =>
                         updateNote(selectedNote.id, { content: e.target.value })
                       }
-                      placeholder="Пишите конспект в Markdown: # заголовок, **важно**, ==выделение==, $$ формула $$…"
+                      onKeyDown={(e) => {
+                        if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) {
+                          return;
+                        }
+                        const el = e.currentTarget;
+                        const pos = el.selectionStart ?? 0;
+                        if (pos !== el.selectionEnd) return;
+                        const text = selectedNote.content;
+                        const lineStart = text.lastIndexOf('\n', Math.max(0, pos - 1)) + 1;
+                        const currentLine = text.slice(lineStart, pos);
+                        const chkMatch = /^(\s*(?:[-*+]\s+)?)\[[ xX]?\]\s*(.*)$/.exec(currentLine);
+                        if (!chkMatch) return;
+                        e.preventDefault();
+                        if (!chkMatch[2].trim()) {
+                          // Empty checklist item -> exit checklist cleanly
+                          const nextContent = `${text.slice(0, lineStart)}${text.slice(pos)}`;
+                          updateNote(selectedNote.id, { content: nextContent });
+                          requestAnimationFrame(() => {
+                            el.setSelectionRange(lineStart, lineStart);
+                          });
+                        } else {
+                          const prefix = `${chkMatch[1] || '- '}[ ] `;
+                          const nextContent = `${text.slice(0, pos)}\n${prefix}${text.slice(pos)}`;
+                          updateNote(selectedNote.id, { content: nextContent });
+                          const nextCursor = pos + 1 + prefix.length;
+                          requestAnimationFrame(() => {
+                            el.setSelectionRange(nextCursor, nextCursor);
+                          });
+                        }
+                      }}
+                      placeholder="Пишите конспект в Markdown: # заголовок, **важно**, - [ ] чекбокс, ==выделение==, $$ формула $$…"
                       className="glass-input w-full h-full min-h-[320px] p-4 text-sm font-mono-code leading-relaxed resize-none"
                     />
 
                     {viewMode === 'split' && (
                       <div
-                        className="p-4 rounded-[18px] overflow-y-auto min-h-[320px]"
+                        className="p-4 rounded-[18px] glass-specular-rim overflow-y-auto min-h-[320px]"
                         style={{
                           backgroundColor: 'var(--glass-surface-subtle)',
                           border: '1px solid var(--glass-border)',

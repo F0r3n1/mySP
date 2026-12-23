@@ -35,7 +35,7 @@ import {
   Unlock,
   X,
 } from 'lucide-react';
-import { GlassButton, GlassModal } from '../../components/GlassUI';
+import { GlassButton, GlassModal, usePointerSpecular } from '../../components/GlassUI';
 import { createId, useWorkspace } from '../../context/WorkspaceContext';
 import { loadBoardAsset } from '../../services/storage';
 import type {
@@ -240,6 +240,12 @@ export const BoardView: React.FC = () => {
   );
   const [, setHistoryTick] = useState<number>(0);
 
+  // Pointer-reactive specular sheen for floating Liquid Glass toolbars & docks
+  const topBarSpecular = usePointerSpecular(true);
+  const contextBarSpecular = usePointerSpecular(true);
+  const toolDockSpecular = usePointerSpecular(true);
+  const zoomPillSpecular = usePointerSpecular(true);
+
   // Canvas & container refs
   const containerRef = useRef<HTMLDivElement>(null);
   const sceneCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -260,6 +266,7 @@ export const BoardView: React.FC = () => {
   const activeBoardIdRef = useRef<string>(activeBoard?.id ?? '');
   const selectedIdsRef = useRef<string[]>([]);
   const editingInlineRef = useRef<EditingOverlayState | null>(null);
+  const inlineModifiedRef = useRef<boolean>(false);
 
   selectedIdsRef.current = selectedIds;
   editingInlineRef.current = editingInline;
@@ -701,50 +708,76 @@ export const BoardView: React.FC = () => {
 
   // Delete, Duplicate, Undo/Redo, Tool hotkeys, Spacebar Pan
   useEffect(() => {
-    const isTypingTarget = (target: EventTarget | null) => {
+    const isTextEntryTarget = (target: EventTarget | null) => {
       if (!(target instanceof HTMLElement)) return false;
       const tag = target.tagName;
-      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+      return tag === 'INPUT' || tag === 'TEXTAREA' || target.isContentEditable;
+    };
+
+    const isTypingTarget = (target: EventTarget | null) => {
+      if (isTextEntryTarget(target)) return true;
+      return target instanceof HTMLElement && target.tagName === 'SELECT';
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
+      // Allow Ctrl+Z / Ctrl+Y / Ctrl+D even if focus is on <select> or toolbar buttons,
+      // while preserving native undo inside <input>, <textarea>, and contentEditable.
+      if (e.ctrlKey || e.metaKey) {
+        const lowerKey = e.key.toLowerCase();
+        const isZ = e.code === 'KeyZ' || lowerKey === 'z' || lowerKey === 'я' || e.keyCode === 90;
+        const isY = e.code === 'KeyY' || lowerKey === 'y' || lowerKey === 'н' || e.keyCode === 89;
+
+        if (isTextEntryTarget(e.target)) {
+          // If the user just placed a sticky/text element and hasn't edited its text yet,
+          // allow Ctrl+Z to undo the board action instead of doing nothing in an empty textarea undo stack.
+          if (isZ && !e.shiftKey && !e.altKey && editingInlineRef.current && !inlineModifiedRef.current) {
+            e.preventDefault();
+            e.stopPropagation();
+            handleUndo();
+          }
+          return;
+        }
+
+        if (isZ && !e.altKey) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (e.shiftKey) handleRedo();
+          else handleUndo();
+          return;
+        }
+
+        if (isY && !e.altKey) {
+          e.preventDefault();
+          e.stopPropagation();
+          handleRedo();
+          return;
+        }
+
+        if (e.code === 'KeyD' || lowerKey === 'd' || lowerKey === 'в') {
+          e.preventDefault();
+          if (!activeBoard || selectedIdsRef.current.length === 0) return;
+          const maxZ = activeBoard.elements.reduce((m, el) => Math.max(m, el.zIndex), 0);
+          let z = maxZ + 1;
+          const clones: BoardElement[] = [];
+          for (const el of activeBoard.elements) {
+            if (selectedIdsRef.current.includes(el.id)) {
+              const shifted = translateElement(el, 28, 28);
+              clones.push({ ...shifted, id: createId('b-dup'), locked: false, zIndex: z++ });
+            }
+          }
+          if (clones.length > 0) {
+            commitElements([...activeBoard.elements, ...clones]);
+            setSelectedIds(clones.map((c) => c.id));
+          }
+          return;
+        }
+      }
+
       if (isTypingTarget(e.target)) return;
 
       if (e.code === 'Space' && !e.repeat) {
         e.preventDefault();
         setSpacePressed(true);
-        return;
-      }
-
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
-        e.preventDefault();
-        if (e.shiftKey) handleRedo();
-        else handleUndo();
-        return;
-      }
-
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
-        e.preventDefault();
-        handleRedo();
-        return;
-      }
-
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
-        e.preventDefault();
-        if (!activeBoard || selectedIdsRef.current.length === 0) return;
-        const maxZ = activeBoard.elements.reduce((m, el) => Math.max(m, el.zIndex), 0);
-        let z = maxZ + 1;
-        const clones: BoardElement[] = [];
-        for (const el of activeBoard.elements) {
-          if (selectedIdsRef.current.includes(el.id)) {
-            const shifted = translateElement(el, 28, 28);
-            clones.push({ ...shifted, id: createId('b-dup'), locked: false, zIndex: z++ });
-          }
-        }
-        if (clones.length > 0) {
-          commitElements([...activeBoard.elements, ...clones]);
-          setSelectedIds(clones.map((c) => c.id));
-        }
         return;
       }
 
@@ -766,8 +799,6 @@ export const BoardView: React.FC = () => {
 
       if (e.key === 'Escape') {
         setShape3DPopoverOpen(false);
-    setBoardManagerOpen(false);
-    setRenamingBoardId(null);
         setBoardManagerOpen(false);
         setRenamingBoardId(null);
         setSelectedIds([]);
@@ -776,21 +807,47 @@ export const BoardView: React.FC = () => {
       }
 
       if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        const codeMap: Record<string, BoardTool> = {
+          KeyV: 'select',
+          KeyH: 'pan',
+          KeyP: 'pen',
+          KeyM: 'highlighter',
+          KeyE: 'eraser',
+          KeyL: 'line',
+          KeyA: 'arrow',
+          KeyR: 'rect',
+          KeyO: 'circle',
+          Digit3: 'shape3d',
+          Numpad3: 'shape3d',
+          KeyS: 'sticky',
+          KeyT: 'text',
+        };
         const keyMap: Record<string, BoardTool> = {
           v: 'select',
+          м: 'select',
           h: 'pan',
+          р: 'pan',
           p: 'pen',
+          з: 'pen',
           m: 'highlighter',
+          ь: 'highlighter',
           e: 'eraser',
+          у: 'eraser',
           l: 'line',
+          д: 'line',
           a: 'arrow',
+          ф: 'arrow',
           r: 'rect',
+          к: 'rect',
           o: 'circle',
+          щ: 'circle',
           '3': 'shape3d',
           s: 'sticky',
+          ы: 'sticky',
           t: 'text',
+          е: 'text',
         };
-        const mapped = keyMap[e.key.toLowerCase()];
+        const mapped = codeMap[e.code] ?? keyMap[e.key.toLowerCase()];
         if (mapped) {
           setActiveTool(mapped);
           if (mapped !== 'shape3d') setShape3DPopoverOpen(false);
@@ -804,10 +861,10 @@ export const BoardView: React.FC = () => {
       }
     };
 
-    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('keyup', onKeyUp);
     return () => {
-      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('keyup', onKeyUp);
     };
   }, [activeBoard, commitElements, handleRedo, handleUndo, showToast]);
@@ -936,6 +993,8 @@ export const BoardView: React.FC = () => {
     if (!activeBoard) return;
     if (editingInline) {
       commitInlineEditing();
+    } else if (document.activeElement && document.activeElement !== document.body) {
+      (document.activeElement as HTMLElement | null)?.blur?.();
     }
     setShape3DPopoverOpen(false);
     setBoardManagerOpen(false);
@@ -986,6 +1045,7 @@ export const BoardView: React.FC = () => {
       commitElements([...activeBoard.elements, newSticky]);
       setSelectedIds([newSticky.id]);
       setActiveTool('select');
+      inlineModifiedRef.current = false;
       setEditingInline({ elementId: newSticky.id, kind: 'sticky', value: newSticky.text });
       return;
     }
@@ -1006,6 +1066,7 @@ export const BoardView: React.FC = () => {
       commitElements([...activeBoard.elements, newText]);
       setSelectedIds([newText.id]);
       setActiveTool('select');
+      inlineModifiedRef.current = false;
       setEditingInline({ elementId: newText.id, kind: 'text', value: newText.text });
       return;
     }
@@ -1478,6 +1539,7 @@ export const BoardView: React.FC = () => {
 
     if (hit.type === 'sticky' || hit.type === 'text') {
       setSelectedIds([hit.id]);
+      inlineModifiedRef.current = false;
       setEditingInline({ elementId: hit.id, kind: hit.type, value: hit.text });
     } else if (hit.type === 'doc-card') {
       setSelectedIds([hit.id]);
@@ -1893,7 +1955,7 @@ export const BoardView: React.FC = () => {
           data-testid="board-empty-hint"
           className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center px-6"
         >
-          <div className="board-animate-fade glass-panel px-6 py-5 max-w-md text-center space-y-2">
+          <div className="board-animate-fade glass-refract px-6 py-5 max-w-md text-center space-y-2">
             <div className="flex items-center justify-center gap-2 text-sm font-semibold">
               <Sparkles className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
               <span>Чистый холст готов к работе</span>
@@ -1910,9 +1972,10 @@ export const BoardView: React.FC = () => {
         <textarea
           autoFocus
           value={editingInline.value}
-          onChange={(e) =>
-            setEditingInline((curr) => (curr ? { ...curr, value: e.target.value } : null))
-          }
+          onChange={(e) => {
+            inlineModifiedRef.current = true;
+            setEditingInline((curr) => (curr ? { ...curr, value: e.target.value } : null));
+          }}
           onBlur={commitInlineEditing}
           onKeyDown={(e) => {
             if (e.key === 'Escape' || ((e.ctrlKey || e.metaKey) && e.key === 'Enter')) {
@@ -1928,7 +1991,10 @@ export const BoardView: React.FC = () => {
       {/* Top Overlay Stack: Main Top Bar + Contextual Style Bar */}
       <div className="pointer-events-none absolute top-3 left-3 right-3 z-20 flex flex-col items-center gap-2">
         {/* Top Floating Pill Bar */}
-        <div className="pointer-events-auto glass-panel-elevated w-full max-w-[1120px] px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+        <div
+          {...topBarSpecular}
+          className="pointer-events-auto glass-refract-bar glass-specular-track w-full max-w-[1120px] px-3 py-2 flex flex-wrap items-center justify-between gap-2"
+        >
           {/* Board Manager + Switcher + New Board */}
           <div className="flex items-center gap-1.5">
             <GlassButton
@@ -2164,7 +2230,7 @@ export const BoardView: React.FC = () => {
                       setActiveBoard(b.id);
                       setBoardManagerOpen(false);
                     }}
-                    className="group rounded-[16px] p-3 transition-all cursor-pointer flex flex-col justify-between gap-2.5"
+                    className="group glass-specular-rim glass-interactive rounded-[16px] p-3 transition-all cursor-pointer flex flex-col justify-between gap-2.5"
                     style={{
                       backgroundColor: isCurrent
                         ? 'var(--accent-soft)'
@@ -2305,7 +2371,10 @@ export const BoardView: React.FC = () => {
 
         {/* Contextual Floating Style Bar */}
         {showContextualBar && (
-          <div className="pointer-events-auto board-animate-pop glass-panel px-3 py-1.5 flex flex-wrap items-center gap-2 text-xs">
+          <div
+            {...contextBarSpecular}
+            className="pointer-events-auto board-animate-pop glass-refract-bar glass-specular-track px-3 py-1.5 flex flex-wrap items-center gap-2 text-xs"
+          >
             {/* Ink Colors */}
             <div className="flex items-center gap-1">
               {INK_SWATCHES.map((sw) => {
@@ -2547,7 +2616,10 @@ export const BoardView: React.FC = () => {
 
       {/* Left Floating Tool Dock */}
       <div className="absolute left-3 top-1/2 -translate-y-1/2 z-20 flex items-center gap-2">
-        <div className="glass-panel-elevated p-1.5 flex flex-col items-center gap-1">
+        <div
+          {...toolDockSpecular}
+          className="glass-refract-dock glass-specular-track p-1.5 flex flex-col items-center gap-1"
+        >
           {toolButtons.map((tool, index) => {
             const Icon = tool.icon;
             const active = activeTool === tool.id;
@@ -2720,7 +2792,10 @@ export const BoardView: React.FC = () => {
           </div>
         )}
 
-        <div className="glass-panel-elevated px-2 py-1.5 flex items-center gap-1 text-xs">
+        <div
+          {...zoomPillSpecular}
+          className="glass-refract-pill glass-specular-track px-2 py-1.5 flex items-center gap-1 text-xs"
+        >
           <button
             type="button"
             data-testid="board-zoom-out"
@@ -2789,7 +2864,7 @@ export const BoardView: React.FC = () => {
 
       {/* PDF Import Progress Pill */}
       {importProgress && (
-        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-30 glass-panel-elevated px-4 py-2 text-xs font-medium flex items-center gap-2.5">
+        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-30 glass-refract-pill px-4 py-2 text-xs font-medium flex items-center gap-2.5">
           <span
             className="w-2.5 h-2.5 rounded-full animate-pulse"
             style={{ backgroundColor: 'var(--accent-primary)' }}
@@ -2805,7 +2880,7 @@ export const BoardView: React.FC = () => {
       {/* Subtle Toast Pill */}
       {toastMsg && !importProgress && (
         <div
-          className="absolute bottom-4 left-1/2 -translate-x-1/2 z-30 glass-panel-elevated px-4 py-2 text-xs font-medium"
+          className="absolute bottom-4 left-1/2 -translate-x-1/2 z-30 glass-refract-pill px-4 py-2 text-xs font-medium"
           style={{ color: 'var(--ink-primary)' }}
         >
           {toastMsg}

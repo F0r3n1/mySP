@@ -19,7 +19,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { GlassButton, GlassCard, GlassModal, SubjectPill } from '../../components/GlassUI';
+import { GlassButton, GlassCard, GlassModal, GlassSegmentedTabs, SubjectPill } from '../../components/GlassUI';
 import { createId, useWorkspace } from '../../context/WorkspaceContext';
 import type {
   Subject,
@@ -508,43 +508,15 @@ export const TrackerView: React.FC = () => {
 
           <div className="flex flex-wrap items-center gap-2">
             {/* Section sub-tabs */}
-            <div
-              className="inline-flex p-1 rounded-[14px]"
-              style={{
-                backgroundColor: 'var(--glass-surface-subtle)',
-                border: '1px solid var(--glass-border)',
-              }}
-            >
-              {(
-                [
-                  { id: 'all', label: 'Обзор', testId: 'tracker-tab-all' },
-                  { id: 'tasks', label: 'Задачи', testId: 'tracker-tab-tasks' },
-                  { id: 'subjects', label: 'Предметы', testId: 'tracker-tab-subjects' },
-                ] as const
-              ).map((tab) => {
-                const active = sectionTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    data-testid={tab.testId}
-                    onClick={() => setSectionTab(tab.id)}
-                    className="px-3 py-1.5 rounded-[10px] text-xs font-medium transition-all cursor-pointer"
-                    style={
-                      active
-                        ? {
-                            backgroundColor: 'var(--glass-surface-strong)',
-                            color: 'var(--ink-primary)',
-                            boxShadow: 'var(--glass-specular)',
-                          }
-                        : { color: 'var(--ink-secondary)' }
-                    }
-                  >
-                    {tab.label}
-                  </button>
-                );
-              })}
-            </div>
+            <GlassSegmentedTabs
+              value={sectionTab}
+              onChange={setSectionTab}
+              options={[
+                { id: 'all', label: 'Обзор', testId: 'tracker-tab-all' },
+                { id: 'tasks', label: 'Задачи', testId: 'tracker-tab-tasks' },
+                { id: 'subjects', label: 'Предметы', testId: 'tracker-tab-subjects' },
+              ]}
+            />
 
             <GlassButton
               variant="subtle"
@@ -627,6 +599,7 @@ export const TrackerView: React.FC = () => {
                 return (
                   <GlassCard
                     key={subj.id}
+                    interactive
                     data-testid={`subject-card-${subj.id}`}
                     className="p-4 flex flex-col justify-between gap-3"
                   >
@@ -739,50 +712,24 @@ export const TrackerView: React.FC = () => {
           <GlassCard className="p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               {/* View mode toggle: List / Kanban */}
-              <div
-                className="inline-flex p-1 rounded-[14px]"
-                style={{
-                  backgroundColor: 'var(--glass-surface-subtle)',
-                  border: '1px solid var(--glass-border)',
-                }}
-              >
-                <button
-                  type="button"
-                  data-testid="tracker-mode-list"
-                  onClick={() => setTaskViewMode('list')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] text-xs font-medium transition-all cursor-pointer"
-                  style={
-                    taskViewMode === 'list'
-                      ? {
-                          backgroundColor: 'var(--glass-surface-strong)',
-                          color: 'var(--ink-primary)',
-                          boxShadow: 'var(--glass-specular)',
-                        }
-                      : { color: 'var(--ink-secondary)' }
-                  }
-                >
-                  <ListChecks className="w-3.5 h-3.5" />
-                  <span>Список</span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="tracker-mode-kanban"
-                  onClick={() => setTaskViewMode('kanban')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] text-xs font-medium transition-all cursor-pointer"
-                  style={
-                    taskViewMode === 'kanban'
-                      ? {
-                          backgroundColor: 'var(--glass-surface-strong)',
-                          color: 'var(--ink-primary)',
-                          boxShadow: 'var(--glass-specular)',
-                        }
-                      : { color: 'var(--ink-secondary)' }
-                  }
-                >
-                  <Columns3 className="w-3.5 h-3.5" />
-                  <span>Канбан</span>
-                </button>
-              </div>
+              <GlassSegmentedTabs
+                value={taskViewMode}
+                onChange={setTaskViewMode}
+                options={[
+                  {
+                    id: 'list',
+                    label: 'Список',
+                    icon: <ListChecks className="w-3.5 h-3.5" />,
+                    testId: 'tracker-mode-list',
+                  },
+                  {
+                    id: 'kanban',
+                    label: 'Канбан',
+                    icon: <Columns3 className="w-3.5 h-3.5" />,
+                    testId: 'tracker-mode-kanban',
+                  },
+                ]}
+              />
 
               {/* Search & Filters */}
               <div className="flex flex-wrap items-center gap-2 flex-1 justify-end">

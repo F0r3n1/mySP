@@ -211,7 +211,7 @@ const FORMULA_SINGLE_RE = /^\$\$(.+?)\$\$\s*$/;
 const FORMULA_FENCE_RE = /^\$\$\s*$/;
 const HR_RE = /^(?:---+|\*\*\*+|___+)\s*$/;
 const BLOCKQUOTE_RE = /^>\s?(.*)$/;
-const CHECKLIST_RE = /^\s*[-*+]\s+\[([ xX])\]\s+(.*)$/;
+const CHECKLIST_RE = /^\s*(?:[-*+]\s+)?\[([ xX]?)\](?!\()(.*)$/;
 const BULLET_RE = /^\s*[-*+]\s+(.+)$/;
 const ORDERED_RE = /^\s*\d+\.\s+(.+)$/;
 
@@ -326,7 +326,7 @@ export function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
         if (!cMatch) break;
         items.push({
           checked: cMatch[1].toLowerCase() === 'x',
-          text: cMatch[2],
+          text: (cMatch[2] ?? '').trimStart(),
           lineIndex: i,
         });
         i += 1;
@@ -452,7 +452,7 @@ export function toggleChecklistLine(markdown: string, lineIndex: number): string
   if (lineIndex < 0 || lineIndex >= lines.length) return markdown;
 
   const line = lines[lineIndex];
-  const match = /^(\s*[-*+]\s+\[)([ xX])(\]\s+.*)$/.exec(line);
+  const match = /^(\s*(?:[-*+]\s+)?\[)([ xX]?)(\](?!\().*)$/.exec(line);
   if (!match) return markdown;
 
   const nextMark = match[2].toLowerCase() === 'x' ? ' ' : 'x';
